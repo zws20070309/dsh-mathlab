@@ -1,0 +1,20 @@
+{
+  "plugin.name": "数学建模",
+  "plugin.description": "数学建模全流程工作台：赛题分析 → 建模求解 → 编程实现 → 数据图 → 流程架构图 → 竞赛论文 → 编译合规",
+  "step.prob-analysis": "赛题分析",
+  "step.modeling": "建模求解",
+  "step.coding": "编程实现",
+  "step.figure": "数据图",
+  "step.diagram": "流程架构图",
+  "step.paper": "竞赛论文",
+  "step.compile": "编译合规",
+  "status.pending": "待运行",
+  "status.running": "运行中",
+  "status.passed": "已通过",
+  "status.failed": "未通过",
+  "checker.pass": "质检通过",
+  "checker.fail": "质检未通过",
+  "review.title": "模拟评审",
+  "review.only": "只出意见，不改稿",
+  "template.select": "选择竞赛模板"
+}

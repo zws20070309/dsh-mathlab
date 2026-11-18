@@ -1,0 +1,5 @@
+- insert:
+    # 插件本体：数学建模全流程工作台
+    # 宿主半负责七步工作流引擎 + 27 个质检器的调用；浏览器半负责工作台 UI。
+    - id: dsh-mathlab
+      name: '@zws/dsh-mathlab'

@@ -1,0 +1,22 @@
+node_modules/
+.probe/
+.dsh-ops/
+*.log
+.DS_Store
+Thumbs.db
+.zcode/
+.rev-*
+*.rev.mjs
+
+# 构建与临时产物
+dist/
+.out/
+*.tsbuildinfo
+
+# 建模工作区产物（不纳入插件仓库）
+workspace/
+runs/
+*.aux
+*.toc
+*.out
+*.synctex.gz

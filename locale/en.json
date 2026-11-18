@@ -1,0 +1,20 @@
+{
+  "plugin.name": "Math Modeling",
+  "plugin.description": "Full math-modeling pipeline: problem analysis → modeling → coding → figures → diagrams → paper → compile",
+  "step.prob-analysis": "Problem Analysis",
+  "step.modeling": "Modeling & Solution",
+  "step.coding": "Programming",
+  "step.figure": "Figure Generation",
+  "step.diagram": "Flow & Architecture Diagrams",
+  "step.paper": "Paper Writing",
+  "step.compile": "Compile & Compliance Check",
+  "status.pending": "Pending",
+  "status.running": "Running",
+  "status.passed": "Passed",
+  "status.failed": "Failed",
+  "checker.pass": "Checks passed",
+  "checker.fail": "Checks failed",
+  "review.title": "Simulated Review",
+  "review.only": "Review only, never edits the manuscript",
+  "template.select": "Select competition template"
+}
