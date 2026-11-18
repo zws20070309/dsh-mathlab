@@ -23,6 +23,7 @@
   "gate.empty": "No check records",
   "gate.pass": "pass",
   "gate.fail": "fail",
+  "gate.warn": "warning (ran, needs review)",
   "gate.skipped": "skipped",
   "gate.unavailable": "unavailable",
   "gate.error": "error",

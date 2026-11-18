@@ -257,8 +257,12 @@ describe('参考项目端到端（隔离副本，只读原项目）', () => {
       const facts = gate.results.find((r) => r.name === 'facts_audit.py#paper');
       assert.match(facts.stdout, /\[15\] 正文数字溯源/);
       assert.match(facts.stdout, /⚠ 正文含 \d+ 个数值需核对推导、单位或来源/);
-      assert.equal(facts.statusReason, 'exit 2 ⇒ warn',
-        'gates.js describe() 缺 2:warn 分支（已报 Lead），修好后本断言会变红并应改为断言解释文案');
+      // rc=2 必须有解释性文案，不能只是兜底的 `exit 2 ⇒ warn`
+      // （曾因 describe() 缺 '2:warn' 分支退化成兜底文案，已由 builder-gates 补齐）
+      assert.match(facts.statusReason, /仅警告项/,
+        `rc=2 必须解释成"仅警告项、真跑过"，实际 ${JSON.stringify(facts.statusReason)}`);
+      assert.match(facts.statusReason, /不能当作通过/);
+      assert.doesNotMatch(facts.statusReason, /⇒ warn$/, '不许退回兜底文案');
 
       // 两条 skipped 的真实原因（都不是"通过"）
       const bib = gate.results.find((r) => r.name === 'bib_authenticity_check.py');
@@ -443,12 +447,10 @@ describe('夹具（真实退出码断言）', () => {
     try {
       const r = await runChecker('facts_audit.py#paper', base);
       assert.deepEqual({ code: r.code, status: r.status }, { code: 2, status: 'warn' });
-      // ⚠ 已知表述缺陷（已报 Lead，属 lib/gates.js 写域）：describe() 没有 '2:warn' 分支，
-      //   所以 statusReason 只给出兜底的 `exit 2 ⇒ warn`，不像 '2:skipped' / '2:unavailable'
-      //   那样解释"仅警告项、可继续但要复查"。这里先锁当前真实值，修好后本断言应变红，
-      //   届时改成断言解释性文案即可 —— 这正是回归用例该有的行为。
-      assert.equal(r.statusReason, 'exit 2 ⇒ warn',
-        'gates.js describe() 缺 2:warn 分支，statusReason 目前只有兜底文案');
+      // rc=2 的解释必须写明"真跑过 + 不能当作通过"。
+      // 历史上 describe() 缺 '2:warn' 分支时这里只有兜底的 `exit 2 ⇒ warn`，本断言会红 —— 正是它该做的事。
+      assert.match(r.statusReason, /仅警告项/);
+      assert.match(r.statusReason, /不能当作通过/);
 
       // ① warn 不给绿点：单独跑这一条，该步 pass 仍不能为 true
       const isolated = await runGate('paper', base, {

@@ -23,6 +23,7 @@
   "gate.empty": "无质检记录",
   "gate.pass": "通过",
   "gate.fail": "未通过",
+  "gate.warn": "有警告（已执行，须复查）",
   "gate.skipped": "跳过",
   "gate.unavailable": "不可用",
   "gate.error": "执行出错",

@@ -99,7 +99,7 @@ console.log(probeToolchain());
 
 const r = await runGate('figure', '/path/to/workspace');
 console.log(r.pass, r.summary);
-// r.pass     = 下面「pass 判定」四条同时成立
+// r.pass     = 下面「pass 判定」七项同时成立
 // r.summary  = { step, total, pass, fail, warn, skipped, unavailable,
 //                effectiveUnavailable, structurallyUnavailable, error,
 //                blockingFailures, blockingSkips, mutatingSkipped,
@@ -108,18 +108,31 @@ console.log(r.pass, r.summary);
 //                requiresAction, missingArtifacts, exempted, structural, statusReason }
 // r.stateFile / r.stateWritten / r.stateWriteError —— 见 §3.4
 for (const item of r.results) {
-  console.log(item.name, item.status, item.code, item.skipClass, item.command);
+  // item 上还有这些风险/隔离字段（见 §3.5）：
+  //   isolated        : 是否隔离执行
+  //   wroteToWorkspace: true = 这条 checker 会往 cwd 写文件
+  //   writesToCwd     : 已知会写哪些文件（数组）
+  //   writesWhere     : 写盘代码位置（源码出处）
+  //   writeTarget     : 实际写到哪儿（隔离时是临时目录）
+  console.log(item.name, item.status, item.code, item.skipClass, item.isolated, item.wroteToWorkspace);
 }
 ```
 
-#### `pass` 判定（四条同时成立，缺一不可）
+#### `pass` 判定（七项同时成立，缺一不可）
 
 | # | 条件 | 代码位置 |
 |---|---|---|
-| ① | 无 `fail`、无 `error`、**无有效 `unavailable`**、**无 `warn`** | `lib/gates.js:1362` |
-| ② | 无**阻断型** skip（`skipClass === 'needs-input'` 且无用户豁免） | `:1364` |
-| ③ | 该步声明产物**至少存在一个**（或用 `exemptions` 整步豁免） | `:1366` |
-| ④ | 阻断闸不是「全靠 mutating 被跳过」得来的绿点 | `:1368` |
+| ① | 无 `fail` | `lib/gates.js:1603` |
+| ② | 无 `error` | 同上 |
+| ③ | 无**有效** `unavailable`（结构性不可执行项不计） | 同上 |
+| ④ | 无 `warn` | 同上 |
+| ⑤ | 无**阻断型** skip（`skipClass === 'needs-input'` 且无用户豁免） | `:1605` |
+| ⑥ | 该步声明产物**至少存在一个**（或用 `exemptions` 整步豁免） | `:1607` |
+| ⑦ | 阻断闸不是「全靠 mutating 被跳过」得来的绿点 | `:1609` |
+
+> ①②③④ 在源码里合成一个布尔 `checkersClean`（`:1603`），最终
+> `pass = checkersClean && noBlockingSkip && artifactsOk && noMutatingHole`（`:1610`）。
+> 本表按**人需要逐条确认的语义**拆开列，不按源码变量数。
 
 > **脚本 `rc=0` 只证明「脚本跑完没闹」，不证明「这一步做完了」。**
 > 典型反例：`data_profile.py` 无数据时也退 0（它的语义就是「建档成功，含无数据」），
@@ -162,8 +175,9 @@ for (const item of r.results) {
 |---|---|
 | `only: ['figure_check.sh']` | 只跑指定的几条（按 `name` 或 `script` 匹配） |
 | `blockingOnly: true` | 只跑阻断项 |
+| `isolate: true` | **把工作区复制到临时目录再跑，原项目一个字节不动**（见 §3.5）。用于「只想看闸结论、不想动项目」的验证场景；不改变判定，只有 cwd 换了 |
 | `provisionUtils: false` | 关闭 `_utils/` 自动投放（见 §3.3） |
-| `includeMutating: true` | 连会改写工作区文件的闸也跑（默认跳过，见条件 ④） |
+| `includeMutating: true` | 连会改写工作区文件的闸也跑（默认跳过，见条件 ⑦） |
 | `writeState: false` | **不写 `.mathlab/state.json`**（默认 `true`，见 §3.4）。做实验/试跑时用 |
 | `exemptions: [{checker:'*', reason, by}]` | 显式豁免，**会在 summary 里留痕** |
 | `timeoutMs` / `env` | 单条超时与子进程环境变量 |
@@ -172,6 +186,10 @@ for (const item of r.results) {
 > ⚠️ `runGate` **默认会写** `<workspace>/.mathlab/state.json`（§3.4 是唯一写入方）。
 > 只想看结果不落盘就传 `writeState: false`；写失败不抛异常，但要检查
 > `r.stateWritten === false` 与 `r.stateWriteError`。
+>
+> ⚠️ **`isolate` 保护的是「不要改动项目」，不是「省时间」**：它要复制整棵工作区，
+> 项目大时明显更慢。而且它只隔离 checker 的 cwd，`state.json` 仍按 §3.4 写进原工作区——
+> 想连 `state.json` 都不写，两个一起传：`{ isolate: true, writeState: false }`。
 
 ### 3.2 跑一条
 
@@ -180,8 +198,20 @@ import { runChecker } from './lib/gates.js';
 const r = await runChecker('figure_check.sh', workspace);
 // r = { name, script, status, code, statusReason, stdout, stderr, command, cwd,
 //       durationMs, truncated, provision, warnings,
-//       skipClass?, needsInput?, structural?, exemption? }
+//       isolated,                       // 是否隔离执行（opts.isolate）
+//       skipClass?, needsInput?, structural?, exemption?,
+//       wroteToWorkspace?, writesToCwd?, writesWhere?, writeTarget? }
 ```
+
+**风险与隔离字段**（只有相关情形才出现，见 §3.5）：
+
+| 字段 | 何时出现 | 含义 |
+|---|---|---|
+| `isolated` | 恒有 | `true` = 本次在临时副本里跑，原项目未被触碰 |
+| `wroteToWorkspace` | 该 checker 会写 cwd | 恒为 `true`；是**宣告**，不是「本次真的写了」 |
+| `writesToCwd` | 同上 | 已知会写的文件（数组，如 `['AUDIT_REPORT.md']`） |
+| `writesWhere` | 同上 | 写盘代码出处（如 `facts_audit.py:1819`），便于核对 |
+| `writeTarget` | 同上 | 实际写到哪儿：隔离时是临时目录，否则就是 `workspace` |
 
 `skipClass` / `needsInput` / `structural` / `exemption` **只在相关情形下出现**——
 它们是 `runGate` 的标注，不是 `runChecker` 的恒定字段：
@@ -259,7 +289,7 @@ export PYTHONPATH="$PWD"     # ← 关键：让 from _utils.plot_utils 能解析
 
 | 问题 | 答案 |
 |---|---|
-| 谁写 `state.json` | `lib/gates.js` 的 `runGate` → `writeStepState()`（`lib/gates.js:1163`） |
+| 谁写 `state.json` | `lib/gates.js` 的 `runGate` → `writeStepState()`（`lib/gates.js:1280`） |
 | 什么时候写 | 每次 `runGate` 结束时。传 `writeState: false` 可关闭 |
 | 写什么 | **只增改本步**，其它步原样保留（跨步累积，不清空历史） |
 | `only` 局部跑 | 只更新跑到的条目，没跑的保留原值（不留「假 unknown」） |
@@ -313,20 +343,28 @@ console.log(dry.stateWritten);                  // false
 
 #### 面板如何把闸结果翻译成状态
 
-`step.status` 白名单：`pending` / `running` / `passed` / `failed` / `unknown`
-（其余值显示为「无法读取」，不猜）。
+`step.status` 白名单（**取值就这 5 个**，其余显示为「无法读取」，不猜）：
+`pending` / `running` / `passed` / `failed` / `unknown`。
 
-`state.json` 里 `gate.results[].status` 的取值：`pass` / `fail` / `warn` / `skipped` / `unavailable` / `error`。
+`state.json` 里 `gate.results[].status` 的取值：
+`pass` / `fail` / `warn` / `skipped` / `unavailable` / `error`。
+
+**`warn` 的语义**：审计**真跑过但发现问题**（`rc=2`，如 `facts_audit.py --stage paper`
+的「正文含 N 个数值需核对推导、单位或来源」）。它：
+
+- **不给绿点**；面板按**黄灯**处理，`step.status` 映射为 **`pending`**，**绝不是 `passed`**；
+- 进 `summary.requiresAction`（要人去复查，不是可以忽略的提示）；
+- 写进 `state.json` 时原样保留 `status: "warn"` 与 `code: 2`，方便事后追溯。
 
 > ⚠️ **已知不一致（截至 v0.2.0）**：`lib/client.js` 的 `GATE_STATUS` 白名单目前是
 > `pass` / `fail` / `skipped` / `unavailable` / `error` / `unknown`，**没有 `warn`**，
 > 所以 `warn` 灯在工作台上会显示成灰点（`unknown`）而不是黄点。
-> 数据本身没丢（`state.json` 里就是 `warn`，`requiresAction` 也含该条），只是**灯色偏保守**：
-> 黄点与灰点都不是绿点，不会把「有警告」误报成通过。
+> 数据本身没丢（`state.json` 里就是 `warn`，`requiresAction` 也含该条，`step.status` 仍是 `pending`），
+> 只是**灯色偏保守**：灰点与黄点都不是绿点，不会把「有警告」误报成通过。
 > 修法是给 `lib/client.js` 的 `GATE_STATUS` 补 `'warn'` 并让它落到 `mlc-warn` 类——
 > 属浏览器半的改动，不在本轮写域内。
 
-由 `runGate` 的结果映射成 `step.status`（`lib/gates.js:1128` `stepStatusFromGate`）：
+由 `runGate` 的结果映射成 `step.status`（`lib/gates.js:1245` `stepStatusFromGate`）：
 
 | 闸结果 | → `step.status` |
 |---|---|
@@ -340,6 +378,67 @@ console.log(dry.stateWritten);                  // false
 **灯色**：`pass` → 绿；`fail` / `error` → 红；`warn` / `skipped` / `unavailable` → **黄**
 （`warn` 目前落到灰点，见上面的已知不一致）；无记录 → 灰。
 **`warn` 不给绿点**，`skipped` 与 `unavailable` 同理——没查过、有警告都不等于通过。
+
+### 3.5 写入风险与隔离（**跑闸前必读**）
+
+#### 7 条 checker 会往 cwd 写文件
+
+闸必须把「可能改动你的项目」自己报出来，不能靠使用者记得。清单在
+`lib/gates.js:91` 的 `WRITES_TO_CWD`（每条带源码出处，可自行核对）：
+
+| # | checker | 会写什么 | 写盘代码位置 |
+|---:|---|---|---|
+| 1 | `facts_audit.py` | `AUDIT_REPORT.md` | `facts_audit.py:1819` |
+| 2 | `facts_audit.py#paper` | `AUDIT_REPORT.md` | `facts_audit.py:1819` |
+| 3 | `code_package_check.py` | `CODE_CHECK.json` | `code_package_check.py:369` |
+| 4 | `table_slim.py` | `paper/*.tex`（**原地改写**）、附录文件 | `table_slim.py:659-694` |
+| 5 | `compile_check.sh` | `paper/` 下的编译产物与日志 | 聚合闸，调用者会写 |
+| 6 | `tex_compile_fixes.py` | 目标 `.tex`（**原地改写**） | `tex_compile_fixes.py:340` |
+| 7 | `precompile_guard.py` | `.mh/precompile/**`（快照与 `changes.json`） | `precompile_guard.py:89-92` |
+
+带写盘标记的条目在结果里一定有 `wroteToWorkspace: true` + `writesToCwd` + `writesWhere`。
+**这是宣告「这条可能写」，不是「本次真的写了」**——实际写没写取决于脚本内部条件。
+
+#### 默认不隔离，cwd 就是你的真实工作区
+
+`runGate` / `runChecker` 默认以**传入的 workspace 为 cwd** 直接跑子进程。
+这是**必须**的：这些脚本大量按 cwd 相对路径找文件（`figures/gen_fig*.py`、
+`paper/main.tex`、`_utils/<mod>.py`…），把 cwd 换掉它们就找不到被检对象。
+
+代价就是：**默认模式下，上面 7 条会把文件写进你的项目。**
+
+#### 因此：不要直接拿真实项目当 workspace 跑闸
+
+| 你的目的 | 怎么做 |
+|---|---|
+| 只看闸结论、不想动项目 | `runGate(step, ws, { isolate: true })` |
+| 连 `state.json` 也不想写 | `{ isolate: true, writeState: false }` |
+| 就是要修项目（跑 `table_slim` / `tex_compile_fixes` 等改写型闸） | 先 `git commit` 或备份，再正常跑 |
+| 验证别人的项目 / 参考项目 | **必须** `isolate: true` |
+
+`isolate: true` 会把工作区复制到临时目录（`mathlab-isolate-*`）再跑，跑完删除：
+原项目一个字节不动，且**判定不变**（rc / stdout / stderr 与不隔离时一致，只有 cwd 换了）。
+复制时跳过 `.git` / `node_modules` / `.mathlab`（避免把历史与状态带进去）。
+
+```js
+// 安全验证：原项目完全不受影响
+const r = await runGate('figure', '/path/to/reference-project', { isolate: true, writeState: false });
+console.log(r.results.map((x) => [x.name, x.status, x.isolated]));
+```
+
+#### 真实事故（不是假设）
+
+开发期我们对参考项目**直接**跑了 `facts_audit` / `compile_check`，结果：
+
+- `AUDIT_REPORT.md`（`facts_audit.py` 写）
+- `COMPILE_REPORT.md`（编译链路写）
+- `提交包/B参赛编号.pdf`
+
+**三个文件被覆盖**。事后从该项目自己的 `.mh/versions/objects/` 版本快照里按 sha256
+逐一比对恢复。这类改动**不会报错**——闸照样给出正确结论，只是你的项目已经变了。
+
+所以：**验证别人的项目＝必须 `isolate`；改自己的项目＝先提交。**
+这两个动作都不是「更保险的选择」，而是唯一正确的用法。
 
 ---
 

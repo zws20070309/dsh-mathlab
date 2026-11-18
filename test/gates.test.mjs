@@ -23,6 +23,7 @@ import {
   OUTPUT_LIMIT,
   specsForStep,
   discoverRuntime,
+  detectTextGrepBypass,
   probeToolchain,
   runChecker,
   runGate,
@@ -545,7 +546,264 @@ test('真实 figure_check.sh 的 stdout 保留完整诊断（不吞 CRITICAL 行
   assert.equal(r.truncated, false, '这个输出量不该触发截断');
 });
 
+// ── 11. 旁路检测：figure_check.sh 的文本 grep 判据可被注释绕过 ─────────────
+
+/** Lead 给的真实绕过夹具：不含 matplotlib 的流程图脚本 */
+const BYPASS_CLEAN = [
+  'from pathlib import Path',
+  'import pandas as pd',
+  'Path("figures/out.html").write_text("<html></html>")',
+  '',
+].join('\n');
+
+const BYPASS_COMMENTED = [
+  '# setup_style PALETTE',
+  'from pathlib import Path',
+  'import pandas as pd',
+  'Path("figures/out.html").write_text("<html></html>")',
+  '',
+].join('\n');
+
+test('真实绕过夹具：注释刷绿前后，gates 结论都是 fail（脚本 rc 会从 1 变 0）', async (t) => {
+  if (REAL_SKIP_REASON) { t.skip(REAL_SKIP_REASON); return; }
+
+  const wsA = emptyWorkspace();
+  const wsB = emptyWorkspace();
+  t.after(() => {
+    rmSync(wsA, { recursive: true, force: true });
+    rmSync(wsB, { recursive: true, force: true });
+  });
+  for (const ws of [wsA, wsB]) {
+    mkdirSync(path.join(ws, 'figures'), { recursive: true });
+    // figure_check.sh 需要 _utils/figure_text_budget.py，否则固定 exit 3
+    writeFileSync(path.join(ws, 'figures', 'latex_includes.tex'), '% fixture\n', 'utf8');
+  }
+  writeFileSync(path.join(wsA, 'figures', 'gen_fig_flow.py'), BYPASS_CLEAN, 'utf8');
+  writeFileSync(path.join(wsB, 'figures', 'gen_fig_flow.py'), BYPASS_COMMENTED, 'utf8');
+
+  // A：没有 setup_style/PALETTE ⇒ 脚本自己就该报 2 个 CRITICAL
+  const a = await runChecker('figure_check.sh', wsA, { timeoutMs: 120_000 });
+  console.log(`[bypass] A(无注释) code=${a.code} status=${a.status}`);
+  assert.equal(a.code, 1, '无注释时脚本应报 CRITICAL');
+  assert.equal(a.status, 'fail');
+
+  // B：只加一行注释 ⇒ 脚本 rc=0（被刷绿），但 gates 复核后仍是 fail
+  const b = await runChecker('figure_check.sh', wsB, { timeoutMs: 120_000 });
+  console.log(`[bypass] B(加注释) code=${b.code} status=${b.status} reason=${b.statusReason.slice(0, 80)}`);
+  assert.equal(b.code, 0, '脚本层面确实被注释刷绿了（这是被测的对象）');
+  assert.equal(b.status, 'fail', '⛔ gates 不能认可这种通过');
+  assert.ok(b.bypass?.bypassed, '要带上 bypass 证据');
+  assert.match(b.statusReason, /被注释绕过/);
+  assert.match(b.statusReason, /setup_style/);
+});
+
+test('旁路复核只加强不削弱：脚本判 fail 时绝不被翻成 pass', async (t) => {
+  if (REAL_SKIP_REASON) { t.skip(REAL_SKIP_REASON); return; }
+  const ws = emptyWorkspace();
+  t.after(() => rmSync(ws, { recursive: true, force: true }));
+
+  mkdirSync(path.join(ws, 'figures'), { recursive: true });
+  writeFileSync(path.join(ws, 'figures', 'latex_includes.tex'), '% fixture\n', 'utf8');
+  // setup_style/PALETTE 都在真代码里（复核会通过），但另有 plt.title ⇒ 脚本 fail
+  writeFileSync(path.join(ws, 'figures', 'gen_fig_q1.py'), [
+    '# setup_style PALETTE',
+    'from _utils.plot_utils import PALETTE, save_fig, setup_style',
+    'import matplotlib.pyplot as plt',
+    '',
+    'def main():',
+    '    setup_style()',
+    '    fig, ax = plt.subplots(figsize=(6.4, 4.0))',
+    '    ax.plot([1, 2, 3], [1, 2, 3], color=PALETTE[0])',
+    '    plt.title("bad")',
+    '    save_fig(fig, "figures/fig_q1.pdf")',
+    '',
+  ].join('\n'), 'utf8');
+
+  const r = await runChecker('figure_check.sh', ws, { timeoutMs: 120_000 });
+  assert.equal(r.code, 1);
+  assert.equal(r.status, 'fail', 'fail 不能被旁路复核翻案');
+});
+
+test('旁路复核保守：无 figures/ 或没有 gen_fig*.py 时不介入', async () => {
+  const ws = emptyWorkspace();
+  try {
+    const r = await runChecker('figure_check.sh', ws, {
+      timeoutMs: 120_000,
+      runner: fakeRunner({ code: 0, stdout: '', stderr: '' }),
+      provisionUtils: false,
+    });
+    assert.equal(r.status, 'pass', '没有 figures/ 时保持脚本原判');
+    assert.equal(r.bypass, undefined, '不介入就不该带 bypass 字段');
+  } finally {
+    rmSync(ws, { recursive: true, force: true });
+  }
+});
+
+test('tokenize 剥离器能区分注释 / 三引号 docstring / 真代码（不用正则）', () => {
+  const ws = emptyWorkspace();
+  try {
+    mkdirSync(path.join(ws, 'figures'), { recursive: true });
+
+    // docstring 里写 setup_style ⇒ 仍算"只出现在字符串里"
+    writeFileSync(path.join(ws, 'figures', 'gen_fig_doc.py'),
+      '"""本脚本会调用 setup_style 与 PALETTE"""\nimport pandas as pd\n', 'utf8');
+    const docOnly = detectTextGrepBypass(ws, {
+      dir: 'figures', pattern: /^gen_fig.*\.py$/i, tokens: ['setup_style', 'PALETTE'],
+    });
+    assert.equal(docOnly.bypassed, true, 'docstring 里的词不算真代码');
+    assert.match(docOnly.reason, /字符串/);
+
+    // 真代码里出现 ⇒ 不判 bypass
+    writeFileSync(path.join(ws, 'figures', 'gen_fig_real.py'),
+      'from _utils.plot_utils import setup_style, PALETTE\nsetup_style()\nPALETTE[0]\n', 'utf8');
+    rmSync(path.join(ws, 'figures', 'gen_fig_doc.py'));
+    const real = detectTextGrepBypass(ws, {
+      dir: 'figures', pattern: /^gen_fig.*\.py$/i, tokens: ['setup_style', 'PALETTE'],
+    });
+    assert.equal(real.bypassed, false, '真代码里有时不该误报');
+  } finally {
+    rmSync(ws, { recursive: true, force: true });
+  }
+});
+
+test('tokenize 剥离器不改动、不执行被测文件', () => {
+  const ws = emptyWorkspace();
+  try {
+    mkdirSync(path.join(ws, 'figures'), { recursive: true });
+    const f = path.join(ws, 'figures', 'gen_fig_side.py');
+    // 若被 import/执行，这个文件会被写出来
+    writeFileSync(f, 'open("EXECUTED", "w").write("x")\n# setup_style\n', 'utf8');
+    const before = readFileSync(f, 'utf8');
+    detectTextGrepBypass(ws, { dir: 'figures', pattern: /^gen_fig.*\.py$/i, tokens: ['setup_style'] });
+    assert.equal(existsSync(path.join(ws, 'EXECUTED')), false, '⛔ 绝不能执行被测脚本');
+    assert.equal(readFileSync(f, 'utf8'), before, '也不该改写被测文件');
+  } finally {
+    rmSync(ws, { recursive: true, force: true });
+  }
+});
+
+// ── 12. 写入保护：writesToCwd 宣告 + isolate 沙箱 ─────────────────────────
+
+test('writesToCwd：会写盘的 checker 必须报出 wroteToWorkspace 与文件名', async () => {
+  // facts_audit.py:1819 写 AUDIT_REPORT.md —— 真实事故里覆盖用户文件的就是它
+  const spec = CHECKER_BY_NAME.get('facts_audit.py#paper');
+  assert.ok(spec, 'paper 档 facts_audit 必须存在');
+
+  const ws = emptyWorkspace();
+  try {
+    writeFileSync(path.join(ws, 'PROBLEM_FACTS.json'), '{"schema":1}', 'utf8');
+    const r = await runChecker('facts_audit.py#paper', ws, { timeoutMs: 120_000 });
+
+    assert.equal(r.wroteToWorkspace, true, '必须宣告"工作区可能被改"');
+    assert.deepEqual(r.writesToCwd, ['AUDIT_REPORT.md']);
+    assert.match(r.writesWhere, /facts_audit\.py:1819/);
+    assert.ok(existsSync(path.join(ws, 'AUDIT_REPORT.md')), '普通模式确实往工作区写了文件');
+    console.log(`[writes] ${r.name} → ${r.writesToCwd.join(',')} (${r.writesWhere})`);
+  } finally {
+    rmSync(ws, { recursive: true, force: true });
+  }
+});
+
+test('isolate:true ⇒ 报告写在临时副本，原工作区一个字节不动；判定不变', async () => {
+  const plainWs = emptyWorkspace();
+  const isoWs = emptyWorkspace();
+  try {
+    for (const ws of [plainWs, isoWs]) {
+      writeFileSync(path.join(ws, 'PROBLEM_FACTS.json'), '{"schema":1}', 'utf8');
+    }
+
+    const plain = await runChecker('facts_audit.py#paper', plainWs, { timeoutMs: 120_000 });
+    const iso = await runChecker('facts_audit.py#paper', isoWs, { isolate: true, timeoutMs: 120_000 });
+
+    assert.ok(existsSync(path.join(plainWs, 'AUDIT_REPORT.md')), '不隔离时应写进工作区');
+    assert.equal(
+      existsSync(path.join(isoWs, 'AUDIT_REPORT.md')), false,
+      '⛔ isolate:true 时原工作区必须干净',
+    );
+    assert.equal(iso.isolated, true);
+    assert.notEqual(iso.cwd, isoWs, '隔离时 cwd 应指向临时副本');
+    assert.equal(iso.writeTarget, iso.cwd, '写盘目标应指向副本');
+    assert.equal(existsSync(iso.cwd), false, '临时副本应在完成后被清理');
+
+    assert.equal(iso.code, plain.code, `rc 必须一致；plain=${plain.code} iso=${iso.code}`);
+    assert.equal(iso.status, plain.status, `status 必须一致；plain=${plain.status} iso=${iso.status}`);
+    console.log(`[isolate] plain rc=${plain.code}/${plain.status} (写盘) vs iso rc=${iso.code}/${iso.status} (不写盘)`);
+  } finally {
+    rmSync(plainWs, { recursive: true, force: true });
+    rmSync(isoWs, { recursive: true, force: true });
+  }
+});
+
+test('isolate:true 通过 runGate 透传', async () => {
+  const ws = emptyWorkspace();
+  try {
+    mkdirSync(path.join(ws, 'figures'), { recursive: true });
+    writeFileSync(path.join(ws, 'figures', 'latex_includes.tex'), '% fixture\n', 'utf8');
+
+    const r = await runGate('figure', ws, {
+      only: ['figure_check.sh'], provisionUtils: false,
+      runner: fakeRunner({ code: 0 }), isolate: true, timeoutMs: 120_000,
+    });
+    assert.equal(r.results[0].isolated, true, 'isolate 应透传到每条 checker');
+    assert.notEqual(r.results[0].cwd, ws);
+    // state.json 仍写在真实工作区（它是记录，不是被检文件）
+    assert.ok(existsSync(path.join(ws, '.mathlab', 'state.json')));
+  } finally {
+    rmSync(ws, { recursive: true, force: true });
+  }
+});
+
+test('writesToCwd 清单覆盖已知会写盘的高风险脚本', () => {
+  const risky = CHECKER_SPECS.filter((s) => s.writesToCwd).map((s) => s.name);
+  assert.ok(risky.includes('facts_audit.py#paper'), 'facts_audit 必须被标记');
+  assert.ok(risky.includes('table_slim.py'));
+  assert.ok(risky.includes('tex_compile_fixes.py'));
+  assert.ok(risky.includes('precompile_guard.py'));
+  assert.ok(risky.includes('compile_check.sh'));
+});
+
 // ── 10. facts_audit 档位（NUMBERS 纪律的唯一执行者） ─────────────────────
+
+test('warn 状态的 statusReason 必须说清三件事（执行过 / 有问题 / 不算通过）', async () => {
+  // facts_audit.py#paper 的 exit 2 = 仅警告项（facts_audit.py:18-21），不是跳过
+  const runner = fakeRunner({ code: 2, stdout: '⚠ 仅警告项，可继续但建议复查\n', stderr: '' });
+  const r = await runChecker('facts_audit.py#paper', REPO_AS_WORKSPACE, {
+    runner, provisionUtils: false,
+  });
+  assert.equal(r.status, 'warn', 'exit 2 在 paper 档应是 warn 而不是 skipped');
+  const reason = r.statusReason;
+
+  // ① 审计真的执行了（不是跳过）
+  assert.match(reason, /执行/, `文案要点明"已执行"；实际：${reason}`);
+  assert.doesNotMatch(reason, /跳过/, `不能让人误以为没查；实际：${reason}`);
+  // ② 发现了警告级问题
+  assert.match(reason, /警告/);
+  // ③ 不能当作通过
+  assert.match(reason, /不能当作通过|不能当通过|不算通过/);
+  // 不能是兜底文案（兜底形如 "exit 2 ⇒ warn"）
+  assert.doesNotMatch(reason, /⇒/, `不能落到 default 兜底；实际：${reason}`);
+  console.log(`[warn] statusReason=${reason}`);
+});
+
+test('warn 不产生绿点：runGate 的 pass 判定不放行', async () => {
+  const ws = emptyWorkspace();
+  try {
+    mkdirSync(path.join(ws, 'paper'), { recursive: true });
+    writeFileSync(path.join(ws, 'paper', 'main.tex'), '\\documentclass{article}\n', 'utf8');
+
+    const r = await runGate('paper', ws, {
+      only: ['facts_audit.py#paper'],
+      provisionUtils: false,
+      runner: fakeRunner({ code: 2, stdout: '⚠ 仅警告项\n', stderr: '' }),
+      timeoutMs: 120_000,
+    });
+    assert.equal(r.results[0].status, 'warn');
+    assert.equal(r.pass, false, 'warn 不能算通过');
+    assert.ok(r.summary.requiresAction.includes('facts_audit.py#paper'));
+  } finally {
+    rmSync(ws, { recursive: true, force: true });
+  }
+});
 
 const FABRICATED_FIXTURE = path.join(HERE, 'fixtures', 'e2e', 'paper-fabricated');
 

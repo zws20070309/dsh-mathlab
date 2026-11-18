@@ -13,7 +13,8 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -539,6 +540,56 @@ test('README 的 gates 语义描述与 lib/gates.js 的实际实现一致（防�
   assert.equal(warnSpec.exitMeaning[2], 'warn', 'facts_audit.py#paper 的 rc=2 必须是 warn，不是 skipped');
   const skippedSpec = gates.CHECKER_BY_NAME.get('facts_audit.py');
   assert.equal(skippedSpec.exitMeaning[2], 'skipped', 'modeling 档的 rc=2 是 skipped，与 paper 档语义不同');
+});
+
+test('README §3.5 的写盘清单与隔离说明与实现一致（7 条，不多不少）', async () => {
+  const readme = read('README.md');
+  const gates = await import('../lib/gates.js');
+
+  // ① 实现里被标记「会写 cwd」的 checker 必须**逐条**出现在 README 的 §3.5 表格里
+  const writers = gates.CHECKER_SPECS.filter((s) => s.writesToCwd);
+  assert.equal(writers.length, 7, `实现里有 ${writers.length} 条写盘 checker，README 声称 7 条`);
+  const unlisted = writers.filter((s) => !readme.includes('`' + s.name + '`'));
+  assert.deepEqual(unlisted.map((s) => s.name), [],
+    `这些写盘 checker 没写进 README §3.5（用户会拿真实项目去跑）：${unlisted.map((s) => s.name).join(', ')}`);
+
+  // ② 反向：README 不得凭空多写写盘条目（说某条会写但它其实不会，同样是文档错误）
+  const declaredInReadme = (readme.match(/^\| \d+ \| `([^`]+)` \|/gmu) ?? [])
+    .map((row) => /`([^`]+)`/u.exec(row)[1]);
+  assert.deepEqual([...declaredInReadme].sort(), writers.map((s) => s.name).sort(),
+    'README §3.5 的 7 条表格必须与 CHECKER_SPECS 的 writesToCwd 集合完全相同');
+
+  // ③ 隔离与写入风险的对外字段必须都被文档提到
+  for (const field of ['isolated', 'wroteToWorkspace', 'writesToCwd', 'writesWhere', 'writeTarget']) {
+    assert.ok(readme.includes(field), `README 必须说明结果里的 ${field} 字段`);
+  }
+  // isolate 选项必须写明（默认 false = 直接跑真实工作区，这是安全底线）
+  assert.ok(readme.includes('isolate: true'), 'README 必须写明 isolate: true 的用法');
+  assert.match(readme, /默认(不隔离|\*\*不隔离)/u, 'README 必须写明默认不隔离');
+
+  // ④ 行为对账：isolate 真的保护原工作区，且两者判定一致
+  const base = mkdtempSync(join(tmpdir(), 'ml-doc-iso-'));
+  try {
+    mkdirSync(join(base, 'paper'), { recursive: true });
+    writeFileSync(join(base, 'paper', 'main.tex'), 'x 45');
+    writeFileSync(join(base, 'RESULTS.md'), 'r');
+    const raw = await gates.runChecker('facts_audit.py#paper', base, { provisionUtils: false, isolate: false });
+    const wroteRaw = existsSync(join(base, 'AUDIT_REPORT.md'));
+    rmSync(join(base, 'AUDIT_REPORT.md'), { force: true });
+    const iso = await gates.runChecker('facts_audit.py#paper', base, { provisionUtils: false, isolate: true });
+    const wroteIso = existsSync(join(base, 'AUDIT_REPORT.md'));
+
+    assert.equal(raw.wroteToWorkspace, true, 'facts_audit.py#paper 必须宣告会写盘');
+    assert.deepEqual(raw.writesToCwd, ['AUDIT_REPORT.md'], 'README 表格必须与真实写盘文件一致');
+    assert.equal(iso.isolated, true, 'isolate:true 必须体现在 isolated 字段上');
+    assert.equal(wroteIso, false, 'isolate:true 时原工作区不许被写');
+    // 判定不变：只有 cwd 换了（README 的核心承诺）
+    assert.equal(iso.code, raw.code, 'isolate 不得改变退出码');
+    assert.equal(iso.status, raw.status, 'isolate 不得改变判定');
+    if (raw.code === 0) assert.equal(wroteRaw, false);
+  } finally {
+    rmSync(base, { recursive: true, force: true });
+  }
 });
 
 // ── 12. 依赖模块可 import ──────────────────────────────────────────────────

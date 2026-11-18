@@ -15,6 +15,23 @@ description: 流程架构图（第五步）—— 画技术路线图、求解流
 
 命令在工作区根目录执行；Windows 的 bash 用 `C:\Program Files\Git\bin\bash.exe`。
 
+### 与第 4 步 figure 的分界（别踩 `gen_fig*` 这个坑）
+
+`figures/gen_fig_*.py` 是**第 4 步数据图专用前缀**：`figure_check.sh` 用它 glob 出数据图脚本，名字带
+`gen_fig` 就等于声明"我是 matplotlib 数据图"，闸会按数据图规则要 `setup_style` + `PALETTE`。
+所以本步的产物**不要**叫 `figures/gen_fig_*.py` —— 那样会被判 `missing setup_style` / `no PALETTE`，
+明明图没问题却卡住。
+
+本步合法的三种产出形态：
+1. `figures/*.drawio`（+ 导出 PDF）—— 首选；
+2. `figures/tikz_*.tex`（+ 编译出的 PDF）；
+3. **确实要用 Python 生成流程图/框图**（graphviz、matplotlib 画方框箭头、HTML→PDF 等）：
+   可以写，但**文件名不要以 `gen_fig` 开头**（用 `build_flowchart.py`、`render_arch.py` 这种），
+   脚本放 `figures/` 或工程脚本目录，输出 PDF 放 `figures/`，并在本步产出清单里注明
+   "这是示意图，非数据图"。这样它既不会被数据图闸误抓，产物也照样进论文。
+
+反过来：**数据图不许挪到本步来躲闸**。趋势/分布/误差/对比结果必须回第 4 步用真实数据画。
+
 ## 必须产出
 
 | 路径 | 内容 | 机器判定标准 |
@@ -79,6 +96,7 @@ description: 流程架构图（第五步）—— 画技术路线图、求解流
 | 分类 | 表现 | 处置 |
 |---|---|---|
 | 真缺陷 | 结构 CRITICAL、文字溢出、节点重叠、连线穿越、语义色被绕过 | 回源重排，重新导出、重跑闸 |
+| **命名归类错误（上一手留下的）** | 第 4 步报 `CRITICAL gen_fig_xxx.py: missing setup_style()`，而那个脚本其实是流程图（只 import pandas / 输出 HTML / 无 matplotlib） | 接收该脚本：改名去掉 `gen_fig` 前缀（如 `build_flowchart.py`），按本步规范登记为"示意图，非数据图"，再回第 4 步复跑 `figure_check.sh` 确认 rc 归零 |
 | 需补证据 | 视觉审查未做、图与正文方法不对应、缺图契约 | 补看图 / 补 purpose 与 topology / 补正文引用 |
 | 检查不可用 | 退出码 2、缺视觉模型、PDF 转换失败、缺 Python | 修环境，保留报错；不得把未审标成通过 |
 
@@ -89,6 +107,9 @@ description: 流程架构图（第五步）—— 画技术路线图、求解流
 ## 禁止
 
 - 禁止复刻第 4 步已产出的数据图（趋势/分布/误差/对比），也禁止用示意图代替真实计算结果。
+- 禁止把本步的流程图/架构图/示意图脚本命名成 `figures/gen_fig_*.py` —— 那是数据图专用前缀，
+  会被 `figure_check.sh` 按数据图规则判 `missing setup_style` / `no PALETTE`（见上文分界）。
+- 禁止靠给示意图加 `setup_style`/`PALETTE` 样板或注释来冒充数据图过关；也禁止把真数据图挪到本步躲闸。
 - 禁止 DrawIO 与 TikZ 在同一篇论文里混用。
 - 禁止图内写整段解释文字或讲解卡片拼贴；节点一句话，解释进正文。
 - 禁止仅靠颜色传递语义（灰度打印后必须仍可区分）。

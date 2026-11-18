@@ -15,7 +15,7 @@ WSL relay，跑不了 `figure_check.sh`）。`figure_check.sh` **不接受参数
 
 | 路径 | 内容 | 机器判定标准 |
 |---|---|---|
-| `figures/gen_fig_*.py` | 出图脚本，命名必须是 `gen_fig` 前缀（闸按此 glob 找脚本） | 每个脚本含 `setup_style` 调用、引用 `PALETTE`、无 `plt.title` |
+| `figures/gen_fig_*.py` | **数据图**出图脚本，命名必须是 `gen_fig` 前缀（闸按此 glob 找脚本）；非数据图脚本不许用这个前缀，见下节 | 每个脚本含 `setup_style` 调用、引用 `PALETTE`、无 `plt.title` |
 | `figures/*.pdf` | 正文用的矢量图 | PDF 可解析、字号/边界/对比度过 `figure_pdf_quality_check.py` |
 | `figures/*.png`（可选） | 视觉审查与 Word 交付用位图 | 与 PDF 同源同版 |
 | `figures/latex_includes.tex` | 每张图的 `\includegraphics` 片段（width/height 由脚本算） | 每张被正文引用的图都有一条记录 |
@@ -23,6 +23,28 @@ WSL relay，跑不了 `figure_check.sh`）。`figure_check.sh` **不接受参数
 
 图与正文的关系：图内**不放整图标题**，标题只由 LaTeX `\caption` 管；面板标签用 `ax.set_title('(a)…')`
 是合法的。图内只放轴标签、刻度、图例、面板标号与极少量必要短锚点；成句说明写进正文。
+
+### `gen_fig*` 是"我是数据图"的声明（命名分界）
+
+`figures/gen_fig_*.py` 这个前缀不是随便起的：`figure_check.sh` 用它 glob 出本步要检查的脚本，
+**名字带 `gen_fig` 就等于向闸声明"这是 matplotlib 数据图"**，闸随即按数据图规则查
+（`setup_style` / `PALETTE` / 无 `plt.title` / 配色 / 布局）。
+
+由此得出两条硬分界：
+
+| 这类图 | 该走哪一步 | 该叫什么名、产出什么 |
+|---|---|---|
+| **数据图**（趋势/分布/误差/对比，数据来自第 3 步落盘结果） | 第 4 步 figure | `figures/gen_fig_*.py`，必须真含 `setup_style` + `PALETTE` + `save_fig` |
+| **流程图 / 架构图 / 技术路线图** | 第 5 步 diagram | `.drawio` 或 `.tikz`/`.tex`（见 `skills/diagram/SKILL.md`） |
+| **用 Python 画的示意图/框图**（graphviz、matplotlib 画方框箭头等，非数据图） | 归 diagram 步（或正文），**不属于本步** | 文件名**不要以 `gen_fig` 开头**（如 `build_flowchart.py`），输出仍可放 `figures/`，并在产出清单里注明"这是示意图，非数据图" |
+
+**遇到 `missing setup_style` 时先判归类，再判缺陷**：如果报错的那个 `gen_fig_*.py` 本就不是数据图
+（只 import pandas、输出 HTML、全文没有 matplotlib），那是**命名归类错误，不是图缺陷** ——
+按上表改名并移到正确的步，**不要**给它硬塞一套 matplotlib 样板去迎合闸。反过来，真正的数据图
+不许为了逃避检查而改名躲开 `gen_fig*`。
+
+**不要给非数据图脚本加注释冒充 `setup_style`/`PALETTE`**：闸已具备旁路/剥注释检测，注释里写这些
+字样不会让它通过，只会把"命名错放"变成"有意欺骗检查"。正确出路是改名归类，不是伪装。
 
 跳步条件：某张图的 PDF 已存在、源脚本未改、且 `figure_pdf_quality_check.py --only <该图>` 与
 `figure_check.sh` 都有本轮通过记录 → 可跳过重画，但闸必须重跑。
@@ -101,8 +123,12 @@ WSL relay，跑不了 `figure_check.sh`）。`figure_check.sh` **不接受参数
 | 分类 | 表现 | 处置 |
 |---|---|---|
 | 真缺陷 | `plt.title`、默认蓝、RdYlGn、轴标签截断、图例压数据、数据贴边、字号过小 | 改脚本重画，重跑闸 |
+| **命名归类错误** | `CRITICAL gen_fig_xxx.py: missing setup_style()` / `no PALETTE`，而该脚本**本就不是数据图**（只 import pandas、输出 HTML、全文无 matplotlib/plt） | **改名 + 归位，不要给它加 matplotlib 样板**：①改成不以 `gen_fig` 开头的名字（如 `build_flowchart.py`）②按内容移到第 5 步 diagram（或正文）③在该步产出清单注明"示意图，非数据图"④重跑 `figure_check.sh` 复验 |
 | 需补证据 | 视觉审查未做、图与结论不对应、缺 `figure_manifest` 规划 | 补看图/补正文说明/回建模补 manifest；不补就明标"视觉未审" |
 | 检查不可用 | 退出码 2、视觉模型/`pdffonts` 不可用 | 修环境；不得删图、不得改数据 |
+
+反向也别搞错：**真正的数据图**报 `missing setup_style` 就是真缺陷，按真缺陷修（补 `setup_style()` 与
+`PALETTE`），**不许**用改名躲开 `gen_fig*` 让闸看不到它 —— 那是把缺陷藏起来，不是修好它。
 
 ### `figure_check.sh` 退 3 的处置（宿主约定，不由执行者自行抉择）
 
@@ -135,3 +161,7 @@ WSL relay，跑不了 `figure_check.sh`）。`figure_check.sh` **不接受参数
 - 禁止手工伪造 `_utils/` 下的配套检查脚本（或改脚本名、改判据）去把 `figure_check.sh` 的 rc 刷成 0
   —— 配套脚本的投放是宿主 `lib/gates.js` 的职责（见「失败处理」宿主约定）。
 - 禁止在本步画流程/架构图（那是第 5 步，且不得复刻数据图）。
+- 禁止让流程图/架构图/示意图脚本占用 `figures/gen_fig_*.py` 命名 —— 名字带 `gen_fig` 就是声明自己是
+  数据图，闸会按数据图规则查它（见「`gen_fig*` 是"我是数据图"的声明」）。
+- 禁止给非数据图脚本加注释/docstring 冒充 `setup_style`/`PALETTE` 去骗过闸（闸有剥注释旁路检测）。
+- 禁止把真正的数据图改名躲开 `gen_fig*` glob 来逃避检查（那是隐藏缺陷，不是修好缺陷）。
