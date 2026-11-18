@@ -1,0 +1,14 @@
+% 反例夹具（paper 步）：正文写了一个结果 JSON 里根本没有的数值。
+%
+% 触发 tools/facts_audit.py 的模块 [15] 正文数字溯源（:1216-1309）：
+%   figures/problem_1_results.json 里的真实值是 12.5；正文写 87.31，
+%   两位以上小数按显示精度在 results/facts 里找不到 ⇒ ⚠ 警告（不是 ⛔）。
+%
+% 预期：tools/facts_audit.py --stage paper 退出码 2（只有警告项）。
+% ⛔ 这个退出码在本插件 gates.js 里被登记为 skipped（facts_audit exitMeaning {2:'skipped'}），
+%    所以"正文编造数字"这件事在闸口径下既不 pass 也不是 fail —— 见 e2e 测试里的显式断言。
+\documentclass{article}
+\begin{document}
+\section{结果}
+风险估计值为 87.31，样本量取 10000。
+\end{document}

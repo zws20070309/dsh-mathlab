@@ -1,0 +1,7 @@
+# 运行质检器时生成的字节码缓存；不进仓库。
+__pycache__/
+
+# ⛔ 注意：不能写 *.py[cod] 通配 —— 本目录的 trusted_gateway_config.pyc 是【必需依赖】，
+#    不是编译缓存（harvest 里只有这个 .pyc、没有 .py 源码，4 个 vision 脚本靠它导入）。
+#    见 README 第一节第 4 条。要拦缓存只拦目录，别拦扩展名。
+!/trusted_gateway_config.pyc

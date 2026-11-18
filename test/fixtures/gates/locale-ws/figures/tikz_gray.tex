@@ -1,0 +1,11 @@
+% 夹具：裸 gray 文字（tikz_check.sh:112 的 grep -cP 判据命中）
+% 无 UTF-8 locale 时 grep -cP 直接报错 → bare_gray 退化成 0 → 闸假通过 rc=0
+\documentclass{article}
+\usepackage{tikz}
+\begin{document}
+\begin{tikzpicture}
+  \node[draw] (a) {\color{gray}数据};
+  \node[draw, right=of a] (b) {模型};
+  \draw[->] (a) -- (b);
+\end{tikzpicture}
+\end{document}

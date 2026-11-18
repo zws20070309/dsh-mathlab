@@ -1,0 +1,13 @@
+# 大字体（单文件 >5MB）不进 git —— 需要用户自备，清单与放置路径见 FONTS.md
+# 本文件是 assets/templates/ 作用域内的 .gitignore；仓库根 .gitignore 由他人维护，此处不越界。
+cumcm/simkai.ttf
+cumcm/simsun.ttc
+huawei/KaiTi.ttf
+huawei/LiSu.ttf
+huawei/SimHei.ttf
+huawei/simsun.ttf
+huazhong/simkai.ttf
+huazhong/simsun.ttc
+wuyi/simkai.ttf
+wuyi/simsun.ttc
+wuyi/YaHei.Consolas.1.11b.ttf

@@ -1,0 +1,12 @@
+% 反例夹具（paper 步）：正文写了结果 JSON 里没有对应事件流的数字。
+%
+% 触发 tools/facts_audit.py 的模块 [14] 事件源归属（:1312-1382）：
+%   results.json 声明 verb_to_sources = {"拦截": ["radar"]}，事件流里 radar 只有 2 条，
+%   正文却写"拦截 45 次" —— 这是"凭变量名脑补"的典型编造数字，facts_audit 判 ⛔ ⇒ 退出码 1。
+%
+% 预期：tools/facts_audit.py --stage paper 退出码 1，stdout 含 `⛔ 正文陈述 "拦截…45" 与事件流不符`。
+\documentclass{article}
+\begin{document}
+\section{结果}
+本次试验共拦截 45 次，成功率为 91.37\%。
+\end{document}

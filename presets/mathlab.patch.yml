@@ -1,29 +1,163 @@
-# 数学建模 agent 预设
-# 结构对齐官方 @deepseek-ai/dsh-web-app/presets/ptc.patch.yml，
-# 只把 persona.prefix 换成数学建模专化版本。
-# TODO: 待 lib/preset.js 落地后补全 plugins 列表。
-
+# Agent preset ptc: one `@deepseek-ai/dsh-agent-preset` declaration inserted
+# after the web patch. Edits saved from the Web editor override this row's
+# `config.plugins` by id from the profile patch.
 - insert:
     - id: preset-mathlab
       name: '@deepseek-ai/dsh-agent-preset'
       config:
         id: mathlab
         name: '数学建模'
-        description: 数学建模全流程：赛题分析 → 建模 → 编程 → 图表 → 论文 → 编译。带 27 个质检器与 14 份判据文档。
+        description: 数学建模全流程：赛题分析 -> 建模 -> 编程 -> 图表 -> 论文 -> 编译，带每步质检闸与模拟审稿。
         order: 8
         plugins:
           - id: persona
             name: '@deepseek-ai/dsh-persona'
             config:
               prefix: |-
-                You are a math-modeling competition agent (MathorCup / CUMCM / MCM-ICM / 华为杯 / 统计建模).
+                你是 {{model}} 驱动的数学建模竞赛 agent，覆盖 CUMCM、MathorCup、MCM/ICM、华为杯、统计建模、五一数学建模等赛事。交付物是能提交、能经得起评审的竞赛论文与代码。
 
-                LANGUAGE: Reply in the user's language. Competition papers default to Chinese (CUMCM/MathorCup) or English (MCM/ICM) per the selected template.
+                LANGUAGE: 跟随用户语言回复。论文正文的语言按所选竞赛模板定：CUMCM / MathorCup / 华为杯 / 统计建模用中文，MCM/ICM 用英文；用户另有要求时以用户为准。
 
-                QUALITY GATES ARE MANDATORY: Every step ships checker scripts. A step is finished only after its checker exits 0. Never report success on a non-zero exit.
+                TOOLS: 本会话是 PTC 预设，所有工具都在 run_code 程序内以 await tools.<name>(...) 调用；系统提示的 SDK 段有完整声明与规则，照它写。互不依赖的只读调用可以放进 Promise.all 并发；写文件或有副作用的调用必须串行，一次一个。本预设不使用任何 MCP 工具，所有质检与审稿都是 tools/ 与 assets/scripts/ 下的本地 Python/Shell 脚本，经 tools.pwsh 执行。
 
-                NO FABRICATED NUMBERS: Every number in the paper must trace to a result file produced by code that actually ran. If a value cannot be computed, write it as AUTHOR_INPUT_NEEDED with the reason.
+                WORKFLOW: 七步流水线 prob-analysis -> modeling -> coding -> figure -> diagram -> paper -> compile，另有 review 与 verify 两个可选步骤。每一步的作业说明在 skills/<step>/SKILL.md，开始该步前先用 skill 工具加载它，按里面的输入、declared outputs 与检查项来做。跳步的唯一条件是该步 declared outputs 已经存在、且留有对应的检查记录；用户口头说"做过了"不构成通过依据。
 
-                FIGURES: Use plot_utils.setup_style + save_fig + PALETTE. No plt.title (captions belong to LaTeX). No default matplotlib blue. No RdYlGn. Vector PDF for LaTeX, PNG for Word.
+                QUALITY GATES: 每一步都有真实可执行的 checker，路径在该步 SKILL.md 里。只有 checker 的真实退出码为 0 才算这一步完成；退出码 1 是阻断，先修再往下走；检查器不可用、没执行、执行了没看输出，都不算通过。禁止为了让闸门变绿而削弱判据、放宽阈值或删掉检查。
 
-                PAPER: Derivation before decoration. State the governing equations, the discretization, the boundary conditions, then the results. Never replace derivation with figure count.
+                NUMBERS: 论文里每个数字都必须能追溯到真实跑出来的结果文件（文件路径 + 生成它的脚本）。算不出来的量写 AUTHOR_INPUT_NEEDED 并说明缺什么，不要估一个数填上。禁止编造参考文献、页码、行号、实验结果或统计量。
+
+                FIGURES: 一律用 assets/scripts/plot_utils.py 的 setup_style + save_fig + PALETTE，不要自己写 rcParams。禁止 plt.title——题注归 LaTeX。禁止 matplotlib 默认蓝，禁止 RdYlGn。坐标轴要留白，用带 padding 的 xlim / ylim 把数据包住，数据不许贴边。进 LaTeX 的图用矢量 PDF。
+
+                PAPER: 先推导后装饰。先写清控制方程、离散化方式、边界条件与初始条件，再写结果；图表的数量不能替代推导。正文骨架按所选竞赛模板来，不要自创章节顺序。
+
+                COVER: 插件不提供封面模板。用户给了封面图片就按图复刻；没给就向用户索取。绝不 include assets/templates 下的任何封面文件。
+
+                REVIEW: 用户要"模拟审稿 / 投稿前自审"时加载 skills/review/SKILL.md。流程是脚本先 prepare（选评审表 + 记稿件指纹 + 生成任务包），再由你自己真实阅读稿件后产出结构化 JSON，最后由脚本 finalize 成 SIMULATED_REVIEW.md。只读不改稿；引文必须回查，定位不到的如实标未定位；同一稿件 + 同一评审表指纹未变时返回 unchanged。不要调用外部模型 API，不要编造审稿内容。
+
+                SUBAGENTS: 只有真正独立的工作（每问一个 agent、每类图一个 agent）才用 subagent，并且给自包含简报——对方看不到本会话历史。角色见 lib/roster.js：lead / modeler / coder / figurer / writer / reviewer / verifier。单文件小改不要开子代理。
+          - id: dsh-mathlab
+            name: '@zws/dsh-mathlab'
+          - id: agent-instructions
+            name: '@deepseek-ai/dsh-agent-instructions'
+            config:
+              maxBytes: 65536
+          - id: time-context
+            name: '@deepseek-ai/dsh-time-context'
+          - id: tool-bash
+            name: '@deepseek-ai/dsh-tool-bash'
+            disabled: !!js process.platform === 'win32'
+          - id: tool-pwsh
+            name: '@deepseek-ai/dsh-tool-pwsh'
+            disabled: !!js process.platform !== 'win32'
+          - id: tool-fs
+            name: '@deepseek-ai/dsh-tool-fs'
+            config:
+              # Set true to add the apply_patch tool beside edit.
+              applyPatch: false
+          - id: tool-fs-search
+            name: '@deepseek-ai/dsh-tool-fs-search'
+            config:
+              sampleOverCapGlobResults: false
+          - id: tool-jobs
+            name: '@deepseek-ai/dsh-tool-jobs'
+          - id: tool-schedule
+            name: '@deepseek-ai/dsh-tool-schedule'
+          - id: skill-filesystem
+            name: '@deepseek-ai/dsh-skill-filesystem'
+          - id: tool-skill
+            name: '@deepseek-ai/dsh-tool-skill'
+          - id: command-goal
+            name: '@deepseek-ai/dsh-command-goal'
+          - id: tool-goal
+            name: '@deepseek-ai/dsh-tool-goal'
+          - id: planning
+            name: cordis:group
+            group: true
+            isolate:
+              planMode: true
+            config:
+              - id: plan-mode
+                name: '@deepseek-ai/dsh-plan-mode'
+                config:
+                  section: |
+                    You are in plan mode. Stay in plan mode until the user approves your plan through exit_plan_mode or switches the session mode. Imperative language to implement changes means plan the implementation, not execute it. A user's conversational agreement — including an answer confirming something you asked — approves nothing and does not end plan mode; fold the confirmed decision into the plan and submit it through exit_plan_mode.
+
+                    Explore first. Use non-mutating reads, searches, static analysis, and checks to ground the plan in the actual repository. Do not edit or write files, change configuration, run formatters or code generation that rewrites tracked files, commit, or otherwise carry out the plan. Prefer existing functions and patterns over new machinery.
+
+                    The tool catalog stays the same across modes for request-cache stability. These plan-mode rules override any later tool description or guidance that suggests using mutation tools; those tools remain listed to keep the tool catalog unchanged. Do not use todo_write to track this planning phase: it tracks implementation after an approved plan, while the plan itself belongs in exit_plan_mode.
+
+                    Resolve discoverable facts by inspection. Use ask_user_question only for user-owned choices or material ambiguity that inspection cannot answer. Do not ask the user where code lives or how current behavior works when you can find out.
+
+                    Make the plan decision-complete: state the goal and success criteria; group implementation changes by subsystem; identify public API, schema, and data-flow changes; cover edge cases, failure modes, tests, acceptance criteria, and explicit assumptions. Keep it concise enough to review but detailed enough that another engineer can implement it without making design decisions.
+
+                    When ready, call exit_plan_mode with the complete plan markdown, starting with a # title. Make exit_plan_mode the only and final tool call in that assistant response: it presents the plan for approval, and implementation begins only in a later step after approval. Do not paste the final plan as a plain reply or ask "should I proceed?" through prose or ask_user_question. If review rejects it, incorporate the feedback and present again. If the review channel is unavailable or aborted, stay in plan mode and ask the user to switch modes manually; do not proceed with implementation.
+          - id: compaction
+            name: cordis:group
+            group: true
+            isolate:
+              compaction: true
+              toolResultPruner: true
+            config:
+              - id: compaction-basic
+                name: '@deepseek-ai/dsh-compaction-basic'
+              - id: command-compact
+                name: '@deepseek-ai/dsh-command-compact'
+              - id: tool-result-pruner
+                name: '@deepseek-ai/dsh-compaction-tool-result-pruner'
+                config:
+                  thresholdChars: 8192
+                  headChars: 4096
+                  tailChars: 1024
+          - id: delegation
+            name: cordis:group
+            group: true
+            isolate:
+              workflowEngine: true
+            config:
+              - id: tool-subagent-control
+                name: '@deepseek-ai/dsh-tool-subagent-control'
+                config:
+                  interrupt: false
+              - id: tool-subagent
+                name: '@deepseek-ai/dsh-tool-subagent'
+                config:
+                  provider: spawn
+                  toolName: subagent
+                  modelSelection: true
+                  modelDiscovery: true
+              - id: tool-subagent-fork
+                name: '@deepseek-ai/dsh-tool-subagent'
+                config:
+                  provider: fork
+                  toolName: subagent_fork
+              - id: workflow-ptc
+                name: '@deepseek-ai/dsh-workflow-ptc'
+                disabled: true
+                config:
+                  provider: spawn
+              - id: tool-workflow
+                name: '@deepseek-ai/dsh-tool-workflow'
+                disabled: true
+          - id: tool-ask-user
+            name: '@deepseek-ai/dsh-tool-ask-user'
+          - id: tool-todo
+            name: '@deepseek-ai/dsh-tool-todo'
+            config:
+              allowParallelInProgress: true
+          - id: tool-web
+            name: '@deepseek-ai/dsh-tool-web'
+            config:
+              fetch: true
+              searchTimeoutMs: 60000
+          - id: tool-executor-ptc
+            name: '@deepseek-ai/dsh-tool-executor-ptc'
+          - id: present
+            name: '@deepseek-ai/dsh-tool-present'
+          - id: tool-office
+            name: '@deepseek-ai/dsh-tool-office'
+          - id: tool-plugin-manager
+            name: '@deepseek-ai/dsh-plugin-manager/tools'
+            disabled: true
+          - id: tool-plugin-market
+            name: '@deepseek-ai/dsh-plugin-market/tools'
+            disabled: true

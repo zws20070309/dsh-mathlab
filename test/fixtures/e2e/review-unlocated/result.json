@@ -1,0 +1,34 @@
+{
+  "_comment": "审稿反例：issues[0].quote 是稿件里不存在的一段话（编造的引文）。期望 finalize 退出码 3，报告里标『未定位』并保留该条。",
+  "summary": "稿件给出了方法与一个结果数值，但缺少任何验证环节。",
+  "decision": "fair",
+  "defense": "revise",
+  "scores": {
+    "topic": 3,
+    "literature": 3,
+    "method": 3,
+    "workload": 3,
+    "innovation": 3,
+    "reliability": 2,
+    "norms": 3
+  },
+  "strengths": [
+    "给了可复算的样本量"
+  ],
+  "questions": [
+    "风险估计值的置信区间是多少？"
+  ],
+  "issues": [
+    {
+      "severity": "major",
+      "aspect": "reliability",
+      "quote": "实验重复了三十次并给出标准差 0.013，结论稳定。",
+      "location": "结果",
+      "problem": "稿件里并没有这段重复实验记录，结论缺少不确定度支撑。",
+      "suggestion": "补做重复实验并给出区间，或收窄结论为初步估计。",
+      "needs_new_data": true
+    }
+  ],
+  "integrity": [],
+  "confidence": 4
+}

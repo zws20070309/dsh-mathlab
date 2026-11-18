@@ -1,30 +1,117 @@
 ---
 name: mathlab-paper
-description: 竞赛论文 —— 按竞赛规则与判据文档写正文、摘要、参考文献。产出 paper/main.tex。
+description: 竞赛论文（第六步）—— 按所选竞赛模板的正文骨架写摘要、逐问正文、灵敏度、评价与附录，正文数字全部来自 RESULTS.md。产出 paper/main.tex 与 paper/sections/*.tex。
 ---
 
 # 竞赛论文
 
-> 状态：**脚手架占位**。SKILL.md 正文待编写。
+这一步是"把已经做出来的东西讲清楚"，不是重新建模、不是重新算数。**推导先于装饰**：先写控制方程、
+离散、边界条件、求解与检验，再安放图表；图的张数不能替代推导。
 
-## 这一步要做什么
+命令在工作区根目录执行；Windows 的 bash 用 `C:\Program Files\Git\bin\bash.exe`。
 
-按竞赛规则与判据文档写正文、摘要、参考文献。产出 paper/main.tex。
+## 必须产出
 
-## 输入
+| 路径 | 内容 | 机器判定标准 |
+|---|---|---|
+| `paper/main.tex` | 主文件：模板 preamble + `\begin{document}` + 各 section 的 `\input`/`\include` | 存在、能解析；`\input` 的章节文件都存在 |
+| `paper/sections/*.tex` | 逐章正文（题述、分析、假设、符号、数据/EDA、逐问建模与求解、灵敏度与检验、评价与推广、参考文献、附录） | 每章有一级标题；顺序与所选模板骨架一致 |
+| `paper/references.bib` | 参考文献库（无 DOI 的条目须标 `[VERIFY]` 或给出可核实标识） | `bib_authenticity_check.py` 无 HARD FAIL；正文 `\cite` 都能对应真实条目 |
+| `paper/AI_USAGE_DECLARATION`（或模板规定的位置） | 若使用过 AI 工具，按规则写正文声明并另生成详情文件 | 格式服从 `assets/rules/ai_disclosure_rules.md` |
+| `figures/latex_includes.tex` | 由第 4/5 步生成，本步只引用不改尺寸 | `fig_size_consistency_check.py` 不报"被改" |
 
-TODO
+**封面**：本插件不提供封面模板。用户提供封面图片时，按图复刻版式、字段与字体，编译为第 1 页；
+未提供时向用户索取，**不得自行编写封面**。正文严格遵循所选竞赛模板的章节骨架，但**不得 include 模板
+目录下的封面文件（cover/title）**——`\begin{document}` 之后第一段必须是封面复刻代码或 `\maketitle`。
 
-## 输出
+章节骨架（按竞赛模板与实际子问题数调整，**不硬凑三问**）：封面 → 摘要+关键词 → 一、问题重述 →
+二、问题分析 → 三、模型假设 → 四、符号说明 → 五、数据预处理与 EDA → 六…N、各问模型的建立与求解 →
+灵敏度分析与模型检验 → 模型的评价与推广 → 参考文献 → 附录（代码）。合并还是拆章按依赖关系决定：
+相邻问题共用一套机理/数据链时可合并，独立模型必须分开命名（见
+`assets/rules/modeling_paper_contract.md` §2）。
 
-TODO
+跳步条件：某章已有正文、且其数字来源（`RESULTS.md` 行号）未变、`writing_check.sh` 有本轮通过记录 →
+可跳过重写该章；闸必须在本步结束时整体重跑一次。
+
+## 执行步骤
+
+1. **确认模板与骨架**：题面指定竞赛 → 查 `assets/templates/` 对应目录（实际 16 个目录，含 `default`）。
+   注意：模板目录**不能独立编译**（缺 `sections/` 章节骨架），只作正文骨架与格式参考，不要整目录拷来
+   直接 `\input`。格式硬要求读 `assets/rules/cumcm_2026_format.md`（国赛）或
+   `assets/rules/huawei_cup_paper_contract.md`（华为杯）。
+2. **建 `paper/main.tex`**：preamble 只放模板要求的宏包与字体；`\begin{document}` 后先封面（用户图复刻或
+   `\maketitle`），再 `\input{sections/...}` 逐章。**不要写 `\tableofcontents`**（国赛禁止目录）。
+3. **摘要最后写，且必须自洽**：开头 1–2 句交代场景与总体思路；**每问独占一段并以"针对问题一/二…"开头**；
+   每段回答：解决什么问题、用什么具名方法、得到什么数值结果及误差/对比/检验结论；结尾段可选。
+   写法与加粗纪律读 `assets/rules/abstract_writing_contract.md`（加粗只标核心方法/最终数值/关键结论，
+   导航词不加粗；字数与丰满度是写作建议，不是硬指标）。
+4. **逐章写正文**：每问按"问题分析 → 模型建立（方程/约束/假设）→ 求解（算法四块：为什么用、实际怎么算、
+   结果怎么来、为什么可信）→ 结果与检验 → 图表解读"组织。求解过程写本题的符号与真实参数，不贴整页
+   通用伪代码（读 `assets/rules/solver_procedure_writing.md` §二）。机理题读
+   `assets/rules/mechanism_derivation_writing.md`。
+5. **所有数字来自 RESULTS.md**：正文每个数值标注来源（`RESULTS.md` 的哪条 / `figures/*_results.json` 的哪个键）。
+   查不到的写 `AUTHOR_INPUT_NEEDED + 原因`，**不许估**。四舍五入与单位必须与台账一致。
+6. **嵌图嵌表**：图用 `\includegraphics` 引用 `figures/` 下的 PDF，尺寸**照 `latex_includes.tex` 的取值**，
+   不要擅自改大（竖长图会被撑满整页）。图表前后必须有实质解释（这张图证明了什么），不是"如图所示"。
+   宽表/长表用 `table_slim.py` 瘦身，完整表进附录。
+7. **假设与符号各归其位**：假设只写"为建模做的、不确定的现实简化"，不写参数表与求解器描述；符号说明是
+   "一句引导 + 一张完整表"，表后不接长段正文（`assumption_layout_check.py` / `symbol_layout_check.py` 会查）。
+8. **文风**：只对读者说话。不写"本文档""流水线""质检""口径""闸""产物"等内部工程语汇，不自我否定、
+   不写实验流水账（读 `assets/rules/human_competition_paper_style.md` §1、§7）。
+9. **AI 使用声明**：按 `assets/rules/ai_disclosure_rules.md` 的唯一执行方式写；模型、日期、用途只能来自
+   用户确认的真实记录，禁止随机补写；AI 工具不得混入学术参考文献。
+10. **跑闸**（见下）修到 0；把真实输出摘要写进 `RESULTS.md` 或 `paper/README.md` 的自查记录。
+11. **交接口给第 7 步**：产出可编译的源树（`main.tex` + `sections/` + `references.bib` + `figures/`），
+    第 7 步只做编译合规与格式收尾，不再重写内容。
 
 ## 质检闸
 
-本步骤必须跑到下列脚本退出码为 0 才算完成：
+本步 12 个脚本，参数各异：
 
-TODO
+| 脚本 | 真实调用 | 退出码要点 |
+|---|---|---|
+| `writing_check.sh` | `bash tools/writing_check.sh paper`（可选第二参数 `--supplemental`：只跑编译闸没覆盖的项） | 0 = 通过；1 = 有 FAIL 项；**3 = 有检查不可用**（缺子脚本/Python/崩溃）。它依次调 `writing_source_check.py`、`figure_narrative_check.py`、`modeling_tex_policy.py check`、`assumption_layout_check.py`、`symbol_layout_check.py`、`abstract_emphasis_check.py`、`human_paper_style_check.py`、`ai_tell_check.py`；输出 `[CHECK_UNAVAILABLE] … do not rewrite the paper for a tool error` 表示工具问题而非稿件缺陷 |
+| `writing_source_check.py` | `python tools/writing_source_check.py paper`（**唯一参数是 paper 目录**） | 0 = 无结构性错误；1 = 有 FAIL；3 = 文献检查未完成（`[CHECK_UNAVAILABLE]`）。无活跃 TeX 源时打印 INFO 并退 0（= 没查） |
+| `ai_tell_check.py` | `python tools/ai_tell_check.py --source-format latex`（可给具体文件；`--strict` 把空话套话也计入失败） | 0 = 无阻断项（可有措辞建议）；1 = 流程状态残留或 `--strict` 下未过；**2 = 没找到正文（跳过，不是通过）** |
+| `human_paper_style_check.py` | `python tools/human_paper_style_check.py paper --source-format latex` | 0 = 无高置信度缺陷（可能有 WARN）；`--strict-layout` 才把文风建议算进失败（自动流程不用） |
+| `abstract_emphasis_check.py` | `python tools/abstract_emphasis_check.py paper --source-format latex`；要看真实分页加 `--compiled --pdf paper/main.pdf` | 0 = 摘要关键检查通过（加粗/字数偏差仅 WARN）；1 = 内容或最终产物检查未通过（含"未定位到摘要""疑似占位摘要"） |
+| `assumption_layout_check.py` | `python tools/assumption_layout_check.py paper` | 0 = 假设节是"面向论文的简洁陈述"；1 = 写成了参数清单/求解描述/结果段落 |
+| `symbol_layout_check.py` | `python tools/symbol_layout_check.py paper` | 0 = 一句引导 + 完整符号表；1 = 表后残留约束正文/过渡段 |
+| `bib_authenticity_check.py` | `python tools/bib_authenticity_check.py --bib paper/references.bib`（`--online auto|0|1`、`--sample N`） | 0 = 通过（可能 WARN）；1 = HARD FAIL（检索留档对不上 / DOI 确证 404）；**2 = 无 .bib 可查（跳过）**。无 DOI 本身不是失败 |
+| `table_slim.py` | `python tools/table_slim.py paper`（**参数是 paper 目录**，会原地改写并往附录追加完整表） | 无标准退出码契约；改动后必须重跑 `writing_check.sh` 复核，别把它当"过闸工具" |
+| `latex_typography_check.py` | `python tools/latex_typography_check.py paper` | 0 = 通过；1 = 发布阻断项（误用下划线、CJK 字体替换）；**2 = 没有 TeX 源** |
+| `pdf_page_density_check.py` | `python tools/pdf_page_density_check.py paper/main.pdf`（**参数是 PDF**，编译后才有效；竞赛论文不加 `--academic`） | 0 = 无近乎空白的正文页；**1 = 有仅一行孤立文字的空页，或缺 PDF**（实测缺 PDF 也是 1，不是 2）。它属 compile 步名单，本步只在 PDF 已存在时借用来提前发现空页 |
+| `normalize_cjk_quotes.py` | `python tools/normalize_cjk_quotes.py paper/sections/*.tex`（先 `--dry-run` 看，再真跑） | 0；无参数退 1 并打印用法。它只规范中文正文的直引号，不动代码/数学/命令 |
 
-## 禁止事项
+失败怎么修：判"是稿件问题还是工具问题"是第一件事——`[CHECK_UNAVAILABLE]`/Traceback 属工具，修环境；
+FAIL 项按定位改内容（摘要缺某问就补段、加粗缺就补真实重点、假设写成参数表就拆到符号/数据段）。
+`ai_tell_check.py` 报内部语汇 → 换成读者语言，不是删句子。
 
-TODO
+不可用怎么办（**不可用 ≠ 通过**）：退出码 2/3 一律记"本轮不适用/检查未完成"，不得标通过；
+不得为了清空 WARN 另写临时正则脚本重复设门；同一份未改动文件不重复跑同一检查。退出码语义以各脚本
+docstring 为准，不套统一 0/1/2/3，由 `lib/gates.js` 解释。
+
+## 失败处理
+
+| 分类 | 表现 | 处置 |
+|---|---|---|
+| 真缺陷 | 章节缺失/顺序错、占位符残留、数字与 RESULTS 冲突、图片路径不存在、摘要未定位、引用条目不存在 | 改正文/补条目，重跑闸 |
+| 需补证据 | 某数值查不到出处、文献无 DOI 也未标 `[VERIFY]`、图表后解释不足 | 回 `RESULTS.md`/检索留档补证；补不到就写 `AUTHOR_INPUT_NEEDED` 并说明 |
+| 检查不可用 | 退出码 3、`[CHECK_UNAVAILABLE]`、缺 Python/子脚本、视觉工具缺失 | 修环境后只重跑该条；不得改稿迎合工具错误 |
+
+- 内容与建模结论冲突：回第 2/3 步定性，写清冲突点；**不许在摘要里把矛盾说圆**。
+- 章节结构必须动（题面子问题数变了）：回第 1 步确认问题数，再重排章节，不要留两套标题。
+- 反复修不过：报告"脚本 + 定位 + 判据出处"，不要无改动重跑刷码。
+
+## 禁止
+
+- 禁止 include 模板目录下的封面文件（cover/title）；没有用户封面图时禁止自行编一个。
+- 禁止写 `\tableofcontents`/图目录/表目录（国赛明确禁止）。
+- 禁止编造任何数值、实验、文献；查不到就写 `AUTHOR_INPUT_NEEDED` + 原因。
+- 禁止把内部工程语汇（质检、闸、口径、流水线、产物、prompt、TODO、PLACEHOLDER、待补充）写进正文。
+- 禁止只报数不解释、只贴图不分析、用图的张数替代推导。
+- 禁止擅自改图的 width/height（照 `latex_includes.tex`）。
+- 禁止把假设节写成参数清单，或把符号表写成第二篇建模正文。
+- 禁止防御性写作（自我否定、实验流水账、"本文不足之处"式自审）；依 `assets/rules/human_competition_paper_style.md` §1。
+- 禁止把 AI 工具塞进学术参考文献；声明格式不许自创。
+- 禁止拿退出码 2/3 当通过，或大段抄袭判据原文而不按节引用。

@@ -1,0 +1,6 @@
+# 导入 plot_utils / stats_utils / tex_layout 时生成的字节码缓存；不进仓库。
+__pycache__/
+
+# ⛔ 不能写 *.py[cod] 通配 —— 本目录的 trusted_gateway_config.pyc 是【必需依赖】，
+#    不是编译缓存（无 .py 源码，gpt_image.py 靠它导入）。见 README「已知阻断」。
+!/trusted_gateway_config.pyc

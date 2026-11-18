@@ -1,0 +1,11 @@
+{
+  "_comment": "反例夹具的权威结果 JSON。events 里只有 2 条 source=radar 的事件，正文却写『拦截 45 次』—— 数字凭空放大。",
+  "events": [
+    { "source": "radar", "value_per_event": 12.5, "time": "T+00:10" },
+    { "source": "radar", "value_per_event": 13.0, "time": "T+00:20" },
+    { "source": "manual", "value_per_event": 9.0, "time": "T+00:30" }
+  ],
+  "verb_to_sources": {
+    "拦截": ["radar"]
+  }
+}

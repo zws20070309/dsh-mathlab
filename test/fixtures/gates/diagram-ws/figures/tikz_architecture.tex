@@ -1,0 +1,11 @@
+% 正例夹具：TikZ 架构图（供 tikz_check.sh / tikz_structure_check.py / tikz_palette_check.py 取位置参数）
+\documentclass{article}
+\usepackage{tikz}
+\begin{document}
+\begin{tikzpicture}
+  \tikzset{main/.style={draw, rounded corners, fill=blue!5}}
+  \node[main] (a) {数据};
+  \node[main, right=of a] (b) {模型};
+  \draw[->] (a) -- (b);
+\end{tikzpicture}
+\end{document}

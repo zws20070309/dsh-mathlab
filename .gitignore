@@ -20,3 +20,43 @@ runs/
 *.toc
 *.out
 *.synctex.gz
+
+# ─────────────────────────────────────────────────────────────────────────────
+# docs/ 不进发布提交（文件留在本地磁盘，不删除）
+#
+# 注意：.gitignore 只影响「未跟踪」文件。docs/ 下已被跟踪的文件
+# （git ls-files docs 当前有 checker-contract.md / design.md / reverse-notes.md）
+# 需要单独执行 `git rm --cached <file>` 才会停止跟踪 —— 本文件不执行、也不等价于
+# 那次操作；跟踪状态调整由 Lead 在提交阶段统一做。
+#
+# 发布边界：package.json 的 files 字段目前仍列着 "docs"，需要在集成分支同步移除，
+# 否则 npm 打包仍会把本地的 docs/ 收进去（.gitignore 管不到 npm pack）。
+docs/
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Python 字节码缓存（跑测试/质检会生成，绝不能进发布包）
+#
+# 只忽略 __pycache__/ 目录，不写 *.py[cod] 通配：tools/trusted_gateway_config.pyc
+# 是视觉脚本的必需运行时依赖（上游只发布 .pyc，没有 .py 源码），被通配吞掉后
+# 3 个 vision 脚本会 ImportError。需要保留的 .pyc 下面显式放行。
+__pycache__/
+*.py[cod]
+!tools/trusted_gateway_config.pyc
+
+# ─────────────────────────────────────────────────────────────────────────────
+# 大字体（单文件 >5MB）兜底排除
+#
+# assets/templates/.gitignore 已按具体路径列出 11 个字体文件（那是该子目录的作用域规则，
+# 本文件不修改、不删除它）。这一段是**按文件名的兜底**：不管这些字体出现在哪个子目录，
+# 都不会被提交。实测：源 harvest 的 templates 下 31 个字体共 151.29 MiB，其中 >5MB 的
+# 11 个文件（7 个不同文件名，跨目录重复）合计 138.69 MiB；剩余 <=5MB 的 20 个文件合计
+# 12.60 MiB 全部保留 —— 这正是当前 assets/templates/ 的实际状态（20 字体 / 12.6 MiB）。
+#
+# 需要这些字体的用户按 FONTS.md 的清单自备；缺失时编译报错，不静默降级。
+simsun.ttc
+simkai.ttf
+simsun.ttf
+KaiTi.ttf
+LiSu.ttf
+SimHei.ttf
+YaHei.Consolas.1.11b.ttf
