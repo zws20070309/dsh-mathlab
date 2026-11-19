@@ -106,6 +106,24 @@ mkdir -p .mathlab
 
 ⛔ **不要手写 `"status":"passed"` 来假装跑过**——`passed` 的前提是 BRIEF.json 真的存在且字段齐全。
 
+### 3.5 让工作台 tab 出现（写 `.mathlab/PLUGIN.json`）
+
+工作台的会话内 tab **只在数学建模预设下显示**，判定依据是 `.mathlab/PLUGIN.json` 是否存在
+（浏览器半读不到"当前是哪个预设"，这个文件只由本插件写，其他预设的工作区永远没有它）。
+
+intake 一做完就该让 tab 出现，不必等第一次跑闸：
+
+```bash
+# 二选一：
+#  a) 跑 intake 步的闸（它会顺带写标记）
+#     node -e "import('./lib/gates.js').then(g=>g.runGate('intake', '.', {writeState:true}))"
+#  b) 直接写标记（等价，更轻）
+node -e "import('./lib/gates.js').then(g=>console.log(g.writePluginMarker('.')))"
+```
+
+写完后 `.mathlab/` 下应有 `BRIEF.json` + `PLUGIN.json` 两个文件。
+没有 `PLUGIN.json` 时工作台 tab 内容为空（这是刻意保守：宁可不显示，也不要在别的预设里冒出来）。
+
 ### 4. 复述并确认，然后才进第 1 步
 
 在对话里回一段**可核对**的摘要（不是"好的我明白了"）：

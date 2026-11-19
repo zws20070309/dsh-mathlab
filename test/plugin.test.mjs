@@ -376,31 +376,35 @@ test('lib/client.js 是 __ModuleLoader__.load 形态且导出 apply / inject', (
   assert.equal(/^import\s/mu.test(src), false, '不得出现顶层 import 语句');
 });
 
-test('client.js 的 sidebar 入口 id 与 main 槽的 key 相同（layout 按它校验）', () => {
+test('工作台是会话内 tab（conversation.view），且只在 mathlab 预设下显示', () => {
   const src = read('lib/client.js');
   const panelId = /const PANEL_ID = '([^']+)'/u.exec(src);
   assert.ok(panelId !== null, 'client.js 应有 PANEL_ID 常量');
   const id = panelId[1];
 
-  // sidebar.panellist 用 id: PANEL_ID
-  const sidebar = /name:\s*'sidebar\.panellist',\s*\n\s*id:\s*([A-Za-z_$][\w$]*)/u.exec(src);
-  assert.ok(sidebar !== null, 'sidebar.panellist 注册应显式传 id');
-  assert.equal(sidebar[1], 'PANEL_ID', 'sidebar 入口的 id 应引用 PANEL_ID');
+  // 位置要求：与「对话 / 轨迹 / 上下文 / 编队 / 统计」同排，不是左侧栏。
+  const view = /name:\s*'conversation\.view',\s*\n\s*id:\s*([A-Za-z_$][\w$]*)/u.exec(src);
+  assert.ok(view !== null, 'conversation.view 注册应显式传 id');
+  assert.equal(view[1], 'PANEL_ID', 'tab 的 id 应引用 PANEL_ID');
 
-  // main 槽用 key: PANEL_ID
-  const main = /name:\s*'main',\s*\n\s*key:\s*([A-Za-z_$][\w$]*)/u.exec(src);
-  assert.ok(main !== null, 'main 槽注册应显式传 key');
-  assert.equal(main[1], 'PANEL_ID', 'main 槽的 key 应引用 PANEL_ID');
-  assert.ok(id.length > 0);
+  // 不再注册左侧栏与 main（避免两处入口 + 布局校验耦合）
+  assert.equal(src.includes('sidebar.panellist'), false, '不应再注册 sidebar.panellist（已迁到会话内 tab）');
+  assert.equal(/name:\s*'main',/u.test(src), false, '不应再注册 main 槽（已迁到会话内 tab）');
+
+  // 只在 mathlab 预设可见：以 `.mathlab/PLUGIN.json` 为门禁
+  assert.equal(src.includes('.mathlab/PLUGIN.json'), true, '应以 .mathlab/PLUGIN.json 作为显示门禁');
+  assert.match(src, /phase === 'absent'[\s\S]{0,160}return null/u, 'absent 时应返回 null（不渲染任何内容）');
+  assert.ok(id.length > 0, 'PANEL_ID 不能为空');
 });
 
 test('client.js 的每个槽位注册都包在 safeSlot 里（单点失败不炸整个 bundle）', () => {
   const src = read('lib/client.js');
   const registers = src.match(/slots\.register\(/gu) ?? [];
   const safeCalls = src.match(/safeSlot\(/gu) ?? [];
-  assert.equal(registers.length, 2, `应有 2 处 slots.register（sidebar + main），实际 ${registers.length}`);
-  // safeSlot 定义 1 次 + 调用 2 次 = 3 处出现
-  assert.ok(safeCalls.length >= 3, `每个 register 都要经 safeSlot，实际出现 ${safeCalls.length} 次`);
+  // 现在只有 1 处注册（conversation.view）；留出余量以便将来加槽位
+  assert.ok(registers.length >= 1, `至少应有 1 处 slots.register，实际 ${registers.length}`);
+  assert.ok(safeCalls.length >= registers.length + 1,
+    `每个 register 都要经 safeSlot（定义 1 次 + 每处调用 1 次），实际 register=${registers.length} safeSlot=${safeCalls.length}`);
   assert.match(src, /try\s*\{[\s\S]{0,200}ctx\.effect\(\(\)\s*=>\s*register\(\)/u, 'safeSlot 内必须 try/catch 住 register');
 });
 
