@@ -24,12 +24,39 @@
         titlepage = true, abstract = true}
 \usepackage{xurl}
 \setmainfont{Times New Roman}
-\setmonofont[
-    Path=fonts/,
-    UprightFont = *-Regular,
-    BoldFont = *-Bold,
-    ItalicFont = *-Italic
-]{UbuntuMono}
+% ⛔ 代码块等宽字体：条件加载，缺字体不再导致整体编译失败。
+%    fonts/UbuntuMono-*.ttf 因体积与许可未确认而**不进 git**（见 assets/templates/FONTS.md
+%    与仓库根 .gitignore），clone 下来的模板目录里没有这些字体文件。旧写法硬引用，
+%    fontspec 报 "! Package fontspec Error: The font "UbuntuMono-Regular" cannot be found"
+%    并连锁产生 "\textfont 0 is undefined" 等 60+ 条错误；而这套字体
+%    **只用于代码块等宽显示**，不该是硬依赖。
+%    装了就用原字体（版式与官方模板一致）；没装按三级回落：
+%    Consolas（Windows 自带）→ Courier New（Windows/Office 自带）→ TeX 默认 \ttfamily。
+%    视觉差异：仅代码块字形不同，正文/标题/公式一律不受影响。
+\IfFontExistsTF{fonts/UbuntuMono-Regular.ttf}{%
+  \setmonofont[
+      Path=fonts/,
+      UprightFont = *-Regular,
+      BoldFont = *-Bold,
+      ItalicFont = *-Italic
+  ]{UbuntuMono}%
+}{%
+  \IfFontExistsTF{Consolas}{%
+    \setmonofont[Contextuals={Alternate}]{Consolas}%
+    \PackageWarning{nmmcm}{未找到 fonts/UbuntuMono-*.ttf，代码块回落 Consolas；%
+      需要官方版式请按 FONTS.md 自备该字体}%
+  }{%
+    \IfFontExistsTF{Courier New}{%
+      \setmonofont[Contextuals={Alternate}]{Courier New}%
+      \PackageWarning{nmmcm}{未找到 fonts/UbuntuMono-*.ttf 与 Consolas，%
+        代码块回落 Courier New；需要官方版式请按 FONTS.md 自备字体}%
+    }{%
+      % 连系统等宽字体都没有：不调用 \setmonofont，保留 TeX 默认等宽字体。
+      \PackageWarning{nmmcm}{未找到任何可用的代码块等宽字体，%
+        使用 TeX 默认 \string\ttfamily；需要官方版式请按 FONTS.md 自备字体}%
+    }%
+  }%
+}
 
 
 % 标题格式修改样式

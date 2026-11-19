@@ -2,6 +2,22 @@
 % 五一数学建模竞赛模板（基于官方原版，适配工作流 sections/ 结构）
 \documentclass[withoutpreface,bwprint]{cumcmthesis}
 
+% === LaTeX 内核 socket 兼容兜底（别删，除非确定 firstaid 已修好）====================
+% 原因：新版 LaTeX 内核把 \refstepcounter 改成 socket 机制，hyperref 为此注册了
+%   refstepcounter/hyperref/fixcleveref 这个 plug，plug 体里调用
+%   \firstaid@cref@updatelabeldata{...}（hyperref.sty 里 AddToHook{package/cleveref/after}）。
+%   该宏由 LaTeX 发行版的 firstaid 层在**格式生成时**定义；MiKTeX 24.1 的 latex-firstaid
+%   包只装 latex2e-first-aid-for-external-files.ltx（供 initex 用），不额外提供 firstaid.sty，
+%   因此老格式 + 新 hyperref 的组合下这个宏不存在，任何 \section 都报
+%   "! Undefined control sequence ... \__socket_refstepcounter_plug_hyperref/fixcleveref:w"。
+% 做法：用 \providecommand 补一个空实现 —— 只在宏**未定义**时生效。
+%   firstaid 正常工作的环境里它什么都不做，不会覆盖正确行为。
+% 何时可删：TeX 发行版的 firstaid 与 hyperref 版本对齐、上面那个报错不再出现时。
+\makeatletter
+\providecommand\firstaid@cref@updatelabeldata[1]{}
+\makeatother
+% ================================================================================
+
 % === 官方宏包（保持原版顺序）===
 \usepackage[utf8]{inputenc}
 \usepackage[english]{babel}
@@ -9,7 +25,13 @@
 \usepackage{amssymb}
 \usepackage{txfonts}
 \usepackage{mathdots}
-\usepackage[classicReIm]{kpfonts}
+% ⛔ 选项名兼容性修复：kpfonts 在 XeLaTeX 下会把选项透传给 kpfonts-otf
+%    （kpfonts.sty 检测到 xetex/luatex 时 \PassOptionsToPackage{\CurrentOption}{kpfonts-otf}），
+%    而 kpfonts-otf 里这个开关叫 fancyReIm，不认 classicReIm —— 用旧写法会直接报
+%    "! LaTeX Error: Unknown option `classicReIm' for package `kpfonts-otf'" 并中断编译。
+%    两个名字在各自包里设的是**同一个 ifflag**（kp@oldReImtrue，见 kpfonts.sty:69 /
+%    kpfonts-otf.sty:74），所以换成 fancyReIm 后语义完全等价，只是名字不同。
+\usepackage[fancyReIm]{kpfonts}
 \usepackage{graphicx}
 \usepackage{etoolbox}
 \BeforeBeginEnvironment{tabular}{\zihao{-5}}

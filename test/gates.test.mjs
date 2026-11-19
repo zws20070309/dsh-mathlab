@@ -27,6 +27,7 @@ import {
   detectTextGrepBypass,
   findGitPerl,
   probeToolchain,
+  hasVisionCredentials,
   runChecker,
   runGate,
 } from '../lib/gates.js';
@@ -163,17 +164,30 @@ test('未核实的脚本 args 为 null，不编造参数', () => {
     'tex_compile_fixes.py',
     'precompile_guard.py',
     'submission_check.py:compile',
+    // data_fig_vision_check 需要 --ai-figure-spec，闸无法合成 ⇒ 仍为 null
     'data_fig_vision_check.py',
-    'drawio_vision_check.py',
-    'tikz_vision_check.py',
   ]) {
     assert.ok(nullArgs.includes(name), `${name} 应保留 args:null 而不是编造参数`);
   }
+  // 另两个 vision 脚本的参数是「figures/ 下真实存在的图」，有图才给，没图返回 null
+  const imgWs = path.join(FIXTURES, 'vision-ws');
+  for (const name of ['drawio_vision_check.py', 'tikz_vision_check.py']) {
+    const spec = CHECKER_BY_NAME.get(name);
+    assert.equal(typeof spec.args, 'function', `${name} 的 args 应是函数`);
+    const got = spec.args({ workspace: imgWs });
+    assert.ok(got === null || (Array.isArray(got) && got.length === 1), `${name} 只该接一个图片路径或 null`);
+  }
 });
 
-test('三个 vision 脚本默认不启用（不联网）', () => {
-  const disabled = CHECKER_SPECS.filter((s) => s.enabled === false).map((s) => s.script).sort();
-  assert.deepEqual(disabled, ['data_fig_vision_check.py', 'drawio_vision_check.py', 'tikz_vision_check.py']);
+test('三个 vision 脚本改为有条件启用（requiresEnv:vision），不再恒 disabled', () => {
+  const disabled = CHECKER_SPECS.filter((s) => s.enabled === false).map((s) => s.script);
+  assert.deepEqual(disabled, [], '不再有任何脚本被恒禁用（那会让视觉检查永不执行）');
+
+  for (const name of VISION_SPECS) {
+    const spec = CHECKER_BY_NAME.get(name);
+    assert.equal(spec.requiresEnv, 'vision', `${name} 应声明需要视觉凭证`);
+    assert.notEqual(spec.enabled, false, `${name} 不该被恒禁用`);
+  }
 });
 
 test('异构参数没有被统一：抽查已核实的真实调用形态', () => {
@@ -762,6 +776,150 @@ test('writesToCwd 清单覆盖已知会写盘的高风险脚本', () => {
   assert.ok(risky.includes('tex_compile_fixes.py'));
   assert.ok(risky.includes('precompile_guard.py'));
   assert.ok(risky.includes('compile_check.sh'));
+});
+
+// ── 11. 视觉审查：有条件启用（not-configured 是第三种"没做"） ─────────────
+
+const VISION_SPECS = ['data_fig_vision_check.py', 'drawio_vision_check.py', 'tikz_vision_check.py'];
+
+/** 在给定 env 下跑一段（临时覆盖 process.env，结束后还原） */
+async function withEnv(vars, fn) {
+  const saved = new Map();
+  for (const [k, v] of Object.entries(vars)) {
+    saved.set(k, process.env[k]);
+    if (v === undefined) delete process.env[k];
+    else process.env[k] = v;
+  }
+  try {
+    return await fn();
+  } finally {
+    for (const [k, v] of saved) {
+      if (v === undefined) delete process.env[k];
+      else process.env[k] = v;
+    }
+  }
+}
+
+function clearVisionEnv() {
+  return {
+    EDITOR_AI_API_KEY: undefined, EDITOR_AI_BASE_URL: undefined, EDITOR_AI_MODEL_ID: undefined,
+    OPENAI_API_KEY: undefined, OPENAI_BASE_URL: undefined, REVIEWER_MODEL_ID: undefined,
+  };
+}
+
+test('无视觉凭证 ⇒ 三个脚本 not-configured、不阻断、summary.unconfigured 列出它们', async (t) => {
+  const ws = emptyWorkspace();
+  t.after(() => rmSync(ws, { recursive: true, force: true }));
+  // diagram 步要有产物，否则会被"无产物"守卫挡住，测不出 not-configured 的语义
+  mkdirSync(path.join(ws, 'figures'), { recursive: true });
+  writeFileSync(path.join(ws, 'figures', 'latex_includes.tex'), '% fixture\n', 'utf8');
+
+  await withEnv(clearVisionEnv(), async () => {
+    assert.equal(hasVisionCredentials(), false, '清空后应判定为未配置');
+
+    for (const name of VISION_SPECS) {
+      const r = await runChecker(name, ws, { provisionUtils: false });
+      assert.equal(r.status, 'skipped', `${name} 无凭证应 skipped`);
+      assert.equal(r.skipClass, 'not-configured', `${name} 应是 not-configured 而不是 needs-input`);
+      assert.equal(r.code, null, '未配置时不该起子进程，也就没有退出码');
+      assert.match(r.statusReason, /未配置/);
+      assert.match(r.statusReason, /不是"检查通过"|未执行/);
+    }
+
+    // data_fig_vision_check 属 figure 步，另两个属 diagram 步 —— 分两步各查一次
+    const figureGate = await runGate('figure', ws, {
+      only: ['data_fig_vision_check.py'], provisionUtils: false, timeoutMs: 120_000,
+    });
+    assert.deepEqual(figureGate.summary.unconfigured, ['data_fig_vision_check.py']);
+
+    const gate = await runGate('diagram', ws, {
+      only: ['drawio_vision_check.py', 'tikz_vision_check.py'],
+      provisionUtils: false, timeoutMs: 120_000,
+    });
+    assert.equal(gate.summary.unconfigured.length, 2, 'summary.unconfigured 必须列出两条 diagram 的视觉闸');
+    assert.equal(gate.summary.blockingSkips, 0, 'not-configured 不阻断');
+    assert.match(gate.summary.statusReason, /视觉审查未配置/);
+    // ⛔ 无论哪条路径，这三条永远不是 pass
+    for (const r of gate.results) assert.notEqual(r.status, 'pass', `${r.name} 绝不能是 pass`);
+  });
+});
+
+test('伪造凭证 ⇒ 真起子进程、rc=2 ⇒ unavailable：不阻断但进 requiresAction，绝不当 pass', async (t) => {
+  if (!RT?.python) { t.skip('无可用 python'); return; }
+  const ws = emptyWorkspace();
+  t.after(() => rmSync(ws, { recursive: true, force: true }));
+  mkdirSync(path.join(ws, 'figures'), { recursive: true });
+  writeFileSync(path.join(ws, 'figures', 'latex_includes.tex'), '% fixture\n', 'utf8');
+  // 视觉脚本需要的真实图片输入
+  writeFileSync(
+    path.join(ws, 'figures', 'fig_a.png'),
+    Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64'),
+  );
+
+  // 假 key + 不可达 base_url：脚本先尝试调用再失败 ⇒ 真实 NO_VISION_API/VISION_UNAVAILABLE 路径
+  await withEnv({ ...clearVisionEnv(), EDITOR_AI_API_KEY: 'sk-fake-probe', EDITOR_AI_BASE_URL: 'http://127.0.0.1:9/v1' }, async () => {
+    assert.equal(hasVisionCredentials(), true);
+
+    // ⛔ 这条**不 fake runner**：必须真起子进程
+    const r = await runChecker('tikz_vision_check.py', ws, { provisionUtils: false, timeoutMs: 120_000 });
+    console.log(`[vision] 有凭证 code=${r.code} status=${r.status}`);
+    assert.equal(r.code, 2, `脚本应返回 rc=2；实际 ${r.code}；stdout=${r.stdout}`);
+    assert.equal(r.status, 'unavailable', 'rc=2 = 无法判定 ⇒ unavailable');
+    assert.notEqual(r.status, 'pass', '⛔ 绝不当 pass');
+    assert.ok(r.command.length >= 2, 'command 应记录真实调用');
+  });
+});
+
+test('有凭证但视觉脚本 rc=2 时，runGate 不阻断该步（unavailable 仍进 requiresAction）', async () => {
+  const ws = emptyWorkspace();
+  try {
+    mkdirSync(path.join(ws, 'figures'), { recursive: true });
+    writeFileSync(path.join(ws, 'figures', 'latex_includes.tex'), '% fixture\n', 'utf8');
+    writeFileSync(path.join(ws, 'figures', 'fig_a.png'), Buffer.from(
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64'));
+
+    await withEnv({ ...clearVisionEnv(), OPENAI_API_KEY: 'sk-fake-probe' }, async () => {
+      const gate = await runGate('diagram', ws, {
+        only: ['tikz_vision_check.py'],
+        provisionUtils: false, timeoutMs: 120_000,
+      });
+      const v = gate.results[0];
+      assert.equal(v.status, 'unavailable');
+      assert.ok(gate.summary.requiresAction.includes('tikz_vision_check.py'), 'unavailable 要进 requiresAction');
+      assert.equal(gate.summary.unconfigured.length, 0, '配了凭证就不再是 unconfigured');
+      assert.notEqual(gate.pass, true, '一步里只有 unavailable 不能算通过');
+    });
+  } finally {
+    rmSync(ws, { recursive: true, force: true });
+  }
+});
+
+test('三种"没做"语义互不混淆：not-applicable / not-configured / needs-input', async () => {
+  assert.equal(CHECKER_BY_NAME.get('cross_problem_check.py').skipClass, 'not-applicable');
+  for (const n of VISION_SPECS) {
+    // spec 默认类别仍是 needs-input；运行时才按凭证降级成 not-configured
+    assert.equal(CHECKER_BY_NAME.get(n).requiresEnv, 'vision');
+  }
+  const ws = emptyWorkspace();
+  try {
+    mkdirSync(path.join(ws, 'figures'), { recursive: true });
+    writeFileSync(path.join(ws, 'figures', 'latex_includes.tex'), '% fixture\n', 'utf8');
+    await withEnv(clearVisionEnv(), async () => {
+      const gate = await runGate('diagram', ws, {
+        only: ['cross_problem_check.py', 'tikz_vision_check.py', 'tikz_structure_check.py'],
+        provisionUtils: false, timeoutMs: 120_000,
+      });
+      const byName = Object.fromEntries(gate.results.map((r) => [r.name, r]));
+      assert.equal(byName['cross_problem_check.py'].skipClass, 'not-applicable');
+      assert.equal(byName['tikz_vision_check.py'].skipClass, 'not-configured');
+      assert.equal(byName['tikz_structure_check.py'].skipClass, 'needs-input');
+      // 只有 needs-input 阻断
+      assert.equal(gate.summary.blockingSkips, 1);
+      assert.deepEqual(gate.summary.unconfigured, ['tikz_vision_check.py']);
+    });
+  } finally {
+    rmSync(ws, { recursive: true, force: true });
+  }
 });
 
 // ── 10. facts_audit 档位（NUMBERS 纪律的唯一执行者） ─────────────────────
@@ -1497,7 +1655,7 @@ test('probeToolchain 只动子进程 env：探测后父进程 PATH 不被前置'
   assert.equal(after, before, '父进程 PATH 必须原样不动');
 });
 
-test('编译类 checker 的子进程 env 前置 perl 目录；非编译类不动（避免换掉 Windows 工具）', async () => {
+test('编译类 checker 的子进程 env 前置 perl 目录；非编译类保持原 PATH 不动（避免换掉 Windows 工具）', async (t) => {
   if (!IS_WIN) return;
   const perlDir = findGitPerl(discoverRuntime()?.bash ?? null);
   if (!perlDir) { console.log('[env] 本机推不出 perl 目录，跳过'); return; }
@@ -1515,20 +1673,64 @@ test('编译类 checker 的子进程 env 前置 perl 目录；非编译类不动
     return req;
   };
 
-  // 编译类：paper 目录不存在也照样能走到 runner（args 是固定的 ['paper']）
+  // ⛔ 必须先把父进程 PATH 换成**确定不含 perlDir** 的哨兵值，再断言"有没有被前置"。
+  //    原因：非编译类 checker 的 PATH 是原样继承父进程的（{...process.env, ...}）。
+  //    交互 shell 里父 PATH 常常本来就含 Git\usr\bin，那时两类 checker 都"含" perlDir，
+  //    绝对断言 !includes(perlDir) 必然误报 —— 那是测试错，不是实现错。
+  //    我要验的是**增量**：相对父 PATH 多没多出一段。
+  const pathKey = Object.keys(process.env).find((k) => k.toUpperCase() === 'PATH') ?? 'PATH';
+  const original = process.env[pathKey];
+  const sentinel = `${process.env.SystemRoot ?? 'C:\\Windows'}\\system32`;
+  t.after(() => {
+    if (original === undefined) delete process.env[pathKey];
+    else process.env[pathKey] = original;
+  });
+
+  assert.ok(
+    !sentinel.toLowerCase().includes(perlDir.toLowerCase()),
+    `哨兵值不能含 perlDir：${sentinel}`,
+  );
+  process.env[pathKey] = sentinel;
+
+  // 编译类：PATH 必须**以 perlDir 开头**（真的前置，而不是碰巧已有）
   const compileReq = await grab('compile_check.sh');
   assert.ok(compileReq, 'compile_check.sh 应走到 runner');
   const cPath = pathOf(compileReq.env) ?? '';
   assert.equal(cPath.split(';')[0], perlDir, `编译类 checker 的 PATH 必须前置 ${perlDir}：${cPath.split(';')[0]}`);
+  assert.equal(
+    cPath.split(';').filter((p) => p && p.replace(/[\\/]+$/, '').toLowerCase() === perlDir.toLowerCase()).length,
+    1,
+    `perlDir 只该出现一次（父 PATH 已有时不重复前置）：${cPath}`,
+  );
 
-  // 非编译类：不能被前置 Git usr/bin（那会换掉 grep/find/sed 等 Windows 工具）
-  const writingReq = await grab('writing_check.sh');
-  if (writingReq) {
-    const wPath = pathOf(writingReq.env) ?? '';
+  // 非编译类：PATH 必须与父进程**逐字符相同**（一点没动）
+  for (const name of ['writing_check.sh', 'figure_check.sh', 'ai_tell_check.py', 'pdf_page_density_check.py']) {
+    const req = await grab(name);
+    if (!req) continue;
+    const p = pathOf(req.env);
+    assert.equal(p, sentinel, `${name} 不是编译类，PATH 必须原样不动，实际：${p}`);
     assert.ok(
-      !wPath.toLowerCase().includes(perlDir.toLowerCase()),
-      `非编译类 checker 不该带 Git usr/bin：${wPath.split(';')[0]}`,
+      !p.toLowerCase().includes(perlDir.toLowerCase()),
+      `${name} 不是编译类，不该带 Git usr/bin：${p}`,
     );
+  }
+});
+
+test('prependPath 幂等：父 PATH 已含 perlDir 时不重复前置（非编译类也不会被它加上）', () => {
+  if (!IS_WIN) return;
+  const perlDir = findGitPerl(discoverRuntime()?.bash ?? null);
+  if (!perlDir) return;
+  // 父进程 PATH 已含 perlDir 的场景：probeToolchain 仍应正常，且不因重复前置而改变语义
+  const pathKey = Object.keys(process.env).find((k) => k.toUpperCase() === 'PATH') ?? 'PATH';
+  const original = process.env[pathKey];
+  try {
+    process.env[pathKey] = `${perlDir};${original}`;
+    const tc = probeToolchain();
+    assert.equal(tc.latexmk, true, '父 PATH 已含 perlDir 时 latexmk 仍应 true');
+    assert.equal(tc.perl, true);
+  } finally {
+    if (original === undefined) delete process.env[pathKey];
+    else process.env[pathKey] = original;
   }
 });
 

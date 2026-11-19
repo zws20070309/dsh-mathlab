@@ -126,12 +126,50 @@ Just choose `xelatex', no `pdflatex' or `latex' and so on.}
 %  tabsize=3,
 %}
 \RequirePackage{fontspec}
-\newfontfamily\yaheiconsola{YaHei.Consolas.1.11b.ttf}
-\newfontfamily\monaco{MONACO.TTF}
-\setmonofont[
-Contextuals={Alternate},
-ItalicFont = Fira Code Retina Nerd Font Complete.otf     % to avoid font warning
-]{YaHei.Consolas.1.11b.ttf}
+% ⛔ 代码块等宽字体：条件加载，缺字体不再导致整体编译失败。
+%    背景：YaHei.Consolas.1.11b.ttf(14.5 MB) / MONACO.TTF / Fira Code .otf 都因体积与
+%    许可未确认而**不进 git**（见 assets/templates/FONTS.md 与仓库根 .gitignore），
+%    所以 clone 下来的模板目录里一个字体文件都没有。旧写法硬引用这些字体，
+%    fontspec 直接报 "! Package fontspec Error: The font ... cannot be found" 并中断编译，
+%    用户什么都没改就编译不过 —— 而这几个字体**只用于代码块等宽显示**，不该是硬依赖。
+%    做法：装了就用原字体（版式与官方模板完全一致）；没装按三级回落，
+%    Consolas（Windows 自带）→ Courier New（Windows/Office 自带）→ 不设 monofont（用 TeX 默认 \ttfamily）。
+%    \yaheiconsola 这个命令名保持不变（模板正文与 \lstset 都在用它），只是字体来源变成条件选择。
+%    视觉差异：仅代码块字形不同，正文/标题/公式一律不受影响。
+\IfFontExistsTF{YaHei.Consolas.1.11b.ttf}{%
+  \newfontfamily\yaheiconsola{YaHei.Consolas.1.11b.ttf}%
+  \setmonofont[
+  Contextuals={Alternate},
+  ItalicFont = Fira Code Retina Nerd Font Complete.otf     % to avoid font warning
+  ]{YaHei.Consolas.1.11b.ttf}%
+}{%
+  \IfFontExistsTF{Consolas}{%
+    \newfontfamily\yaheiconsola{Consolas}%
+    \setmonofont[Contextuals={Alternate}]{Consolas}%
+    \PackageWarning{cumcmthesis}{未找到 YaHei.Consolas.1.11b.ttf，代码块回落 Consolas；%
+      需要官方版式请按 FONTS.md 自备该字体}%
+  }{%
+    \IfFontExistsTF{Courier New}{%
+      \newfontfamily\yaheiconsola{Courier New}%
+      \setmonofont[Contextuals={Alternate}]{Courier New}%
+      \PackageWarning{cumcmthesis}{未找到 YaHei.Consolas.1.11b.ttf 与 Consolas，%
+        代码块回落 Courier New；需要官方版式请按 FONTS.md 自备字体}%
+    }{%
+      % 连系统等宽字体都没有：不调用 \setmonofont，保留 TeX 默认等宽字体。
+      % \newfontfamily 只接受字体名，不能传 \ttfamily，这里直接把命令别名到默认等宽体。
+      \let\yaheiconsola\ttfamily
+      \PackageWarning{cumcmthesis}{未找到任何可用的代码块等宽字体，%
+        使用 TeX 默认 \string\ttfamily；需要官方版式请按 FONTS.md 自备字体}%
+    }%
+  }%
+}
+% MONACO.TTF 同样不进 git：缺了就用上面选定的等宽字体，不再单独硬依赖。
+\IfFontExistsTF{MONACO.TTF}{%
+  \newfontfamily\monaco{MONACO.TTF}%
+}{%
+  \let\monaco\yaheiconsola
+  \PackageWarning{cumcmthesis}{未找到 MONACO.TTF，\string\monaco\space 别名到当前等宽字体}%
+}
 \definecolor{codegreen}{rgb}{0,0.6,0}
 \definecolor{codegray}{rgb}{0.5,0.5,0.5}
 \definecolor{codepurple}{rgb}{0.58,0,0.82}

@@ -20,9 +20,15 @@
    调度层必须 `cwd=workspace` 启动，不能给所有脚本塞同一个 `--workspace` 参数。
 3. **`.sh` 必须用 GNU bash 跑。** Windows 上 `C:\Windows\system32\bash.exe` 是 WSL relay（坏的），
    实测用 `C:\Program Files\Git\bin\bash.exe`（GNU bash 5.2.37）。
-4. **3 个 vision 脚本 + `gpt_image`** 依赖只有 `.pyc` 的 `trusted_gateway_config`，magic = CPython **3.11**；
-   本机默认 `python` 是 3.10.11，导入即 `ImportError: bad magic number`。只有 3.11 运行时能启动它们
-   （实测 `D:\modex\Modex-MH-Agent\runtime\python\python.exe` 3.11.9 可导入，三脚本 rc=2 = 未审成）。
+4. **3 个 vision 脚本现在在默认 Python 3.10 下可导入。** 它们 `from trusted_gateway_config import
+   verified_tls_context`（`data_fig_vision_check.py:37` / `drawio_vision_check.py:30` /
+   `tikz_vision_check.py:25`）。本目录新增了**纯 Python 标准库**实现的
+   `tools/trusted_gateway_config.py`，导入优先级让它盖过同目录的 `.pyc`（见第七节），
+   因此 3.10.11 下不再 `ImportError: bad magic number`。实测三个脚本在 3.10 下都已走到
+   参数校验（rc=2 = 用法错误），给真实图片时走到 `NO_VISION_API`（rc=2 = 未审成）。
+   ⚠ **这只是"能导入"**：真正完成一次视觉审查仍需外部视觉模型凭证
+   （`EDITOR_AI_API_KEY` / `OPENAI_API_KEY`），那是另一件事，不要把它当成"视觉闸已能纯绿"。
+
 5. **`figure_check.sh` 找不到 `figure_text_budget.py` 时 exit 3**（`:664-674`），不是 0；
    `figure_manifest.py` / `recipe_audit.py` 找不到时只是少两段建议输出，不影响退出码。
 6. **⚠ Git Bash 下必须 `export LANG=C.UTF-8`（或任意 UTF-8 locale），否则 `grep -P` 静默失效、
@@ -56,7 +62,9 @@
 | `vision_ledger.py` | 27,419 | `data_fig_vision_check.py:871` `drawio_vision_check.py:363` `tikz_vision_check.py:298` | 三脚本 print `UNREVIEWED` 并 exit 2 |
 | `modeling_tex_policy.py` | 50,812 | `compile_check.sh:256-257` 以 `check` 子命令调用；也定义 `normalize`（compile_utils.sh 用） | 该段检查被跳过 |
 | `recipe_audit.py` | 9,145 | `figure_check.sh:592-606` | 少一段「配方对账」建议 |
-| `trusted_gateway_config.pyc` | 42,648 | 4 个脚本（3 vision + 见 assets/scripts） | ImportError（3.10/3.13） |
+| `trusted_gateway_config.py` | 见文件 | 3 个 vision 脚本（`verified_tls_context` / `local_model_proxy_url` / `api_url` / `backend_loopback_url`） | 三脚本 ImportError |
+| `trusted_gateway_config.pyc` | 42,648 | 仅 `assets/scripts/gpt_image.py` 等**没有同名 `.py` 的目录** | 该处 ImportError（3.10/3.13） |
+
 | `__init__.py` | 0 | 让 `tools/` 可作为包导入（0 字节，源文件同样 0 字节） | 不影响脚本式调用 |
 
 ⚠ **本目录的 `.gitignore` 单独处理了 `trusted_gateway_config.pyc`。** 起初我写了 `*.py[cod]` 通配，
@@ -65,6 +73,58 @@
 实测：`git check-ignore tools/trusted_gateway_config.pyc` 无命中（= 会被跟踪），
 `git check-ignore tools/__pycache__/x.cpython-310.pyc` 命中（= 缓存被忽略）。
 `assets/scripts/.gitignore` 同样处理。
+
+## 七、`.py` 与 `.pyc` 共存策略（`trusted_gateway_config`）
+
+同目录下现在同时有两个文件，**这是刻意的**：
+
+| 文件 | 角色 |
+|---|---|
+| `trusted_gateway_config.py` | 纯 Python 标准库实现，3.10/3.11 都能导入；只实现了 3 个 vision 脚本实际用到的 4 个函数 + 依赖的验签/URL 规范化内部件 |
+| `trusted_gateway_config.pyc` | 上游 CPython **3.11** 字节码（magic `0x0a0d0da7`），**原样保留、未改动**；是完整实现（含 `https_connection` / 代理路由等） |
+
+**导入优先级（Python 3 的 `FileFinder` 按 path hook 顺序：扩展模块 → 源码 `.py` → 字节码 `.pyc`）**
+
+* `tools/` 在 `sys.path` 上时 → 加载 `.py`，`.pyc` 被忽略。**3.11 运行时在 `tools/` 里拿到的也是 `.py`**，
+  不是 `.pyc`。实测：`python -c "import trusted_gateway_config; print(t.__file__)"`
+  → `...\tools\trusted_gateway_config.py`。
+* 没有同名 `.py` 的目录（`assets/scripts/`、宿主投放到工作区的 `_utils/`）→ 仍然加载那份 `.pyc`。
+  `assets/scripts/gpt_image.py:1183` 用的 `https_connection` 就是那条路径，3.11 下正常。
+
+**⚠ 两条禁令**
+
+1. **不要把 `tools/trusted_gateway_config.py` 复制进 `_utils/`**（也不要加进
+   `lib/gates.js` 的 `requiresUtils`）。它只覆盖 4 个函数，一旦遮住 `_utils/` 那份完整 `.pyc`，
+   `gpt_image.py` 的 `https_connection` 就会 ImportError。
+2. **不要为了"统一"删掉 `.pyc`**。它仍是 `assets/scripts/` 的唯一实现。
+
+行为对齐由对拍测试保证，不是靠肉眼：3.11 直接 `marshal` 执行 `.pyc`（旧）vs 3.10 正常 import `.py`（新），
+同一批输入逐条比输出。跑法见 `test/python/test_trusted_gateway_config.py` 顶部注释。
+实测对拍规模：**1848 组输入、0 组差异**（六个函数都覆盖了正向成功路径，不是"双方都抛同一异常"的伪一致）。
+
+**⚠ 已知安全限制（原实现既有行为，本次对齐保留未收紧）**
+
+`backend_loopback_url` 只接受 `127.0.0.1` 与 `localhost` **两个字面量**，并且**不校验端口**：
+
+| 输入 | 行为 | 说明 |
+|---|---|---|
+| `http://127.0.0.1:8756` | 放行 | 正常 |
+| `http://localhost:8756` | 放行 | 正常 |
+| `http://localhost:任意端口` | 放行 | **风险**：会把带真实凭证的请求发往该本地端口 |
+| `http://127.0.0.1.evil.com` | 拒绝 | 已正确拒绝 DNS 欺骗写法 |
+| `http://[::ffff:8.8.8.8]` | 拒绝 | 已正确拒绝 IPv6 映射 |
+| `http://::1`（IPv6 loopback） | 拒绝 | 比"接受整个 127.0.0.0/8 + ::1"更严格，但方向不一致 |
+
+**为什么没有收紧**：本次任务是"用纯 Python 替代 3.11 字节码、让 3.10 能导入"，
+验收标准是**与原 `.pyc` 同输入同输出**（1848 组对拍为证）。擅自收紧 loopback 判定或加端口白名单
+会变成行为变更，超出该次任务授权，也会让对拍失去意义。
+
+**如果将来要收紧**（建议做，属独立安全改进）：
+1. 用 `ipaddress` 判断 `127.0.0.0/8` 与 `::1`，而不是两个字面量；
+2. 增加端口白名单（例如只允许 `8756` 这类已知代理端口）；
+3. 收紧后必须重跑对拍、把差异逐条登记为"有意的行为变更"，不能悄悄改。
+
+
 
 ## 三、48 个质检器：真实 CLI（全部来自源码 argparse / bash 用法，非猜测）
 
@@ -198,6 +258,12 @@ C:\Program Files\Git\bin\bash.exe -n → 6 个 .sh，全部 rc=0
 ```
 
 `trusted_gateway_config.pyc` 是字节码，不参与语法检查。
+
+> 上面 56 个 `.py` 是**该次记录时**的计数。之后新增了 `tools/trusted_gateway_config.py`
+> （见第七节），现在是 57 个；新增文件同样通过 ast.parse / py_compile。
+> `tools/MANIFEST.sha256` 覆盖的是 54 个文件的固定清单，新增的 `.py` 不在其中，
+> 所以 `sha256sum -c` 的结论不受影响。
+
 
 ### 4.3 SHA256
 
