@@ -54,9 +54,91 @@ WSL relay，跑不了 `figure_check.sh`）。`figure_check.sh` **不接受参数
 1. **先定清单**：从 `PROBLEM_ANALYSIS.md` / `MODELING_REPORT.md` 的 `FIGURE_MANIFEST`
    区块读出"数据图"部分（`python tools/figure_manifest.py` 列出应画图名，`--drawio` 列的是第 5 步的
    流程/架构图）。清单与建模报告的可视化方案必须对得上，缺图或超编都要说明。
-2. **选配方**：按图型搜 `assets/recipes/`（5 个编号配方文件，basic / advanced / competition /
-   empirical / academic，共上百个编号配方章节；用 `python assets/scripts/get_recipe.py` 或直接检索
-   编号标题）。先读你要用的那个编号章节，再抄结构改数据，**不要自创风格**。
+2. **选配方**：按图型查下表，去 `assets/recipes/` 里读**对应编号章节**，抄结构改数据，
+   **不要自创风格**（5 个配方文件共 109 个编号章节，都是真实比赛/期刊验证过的版式）。
+
+   ### 竞赛高频图型 → 配方编号索引
+
+   | 你要画什么 | 去哪找 | 章节 |
+   |---|---|---|
+   | **收敛曲线**（优化/迭代类必画） | `figure_recipes_competition.md` | §1 |
+   | **灵敏度/Tornado**（灵敏度分析必画） | `figure_recipes_competition.md` | §2 |
+   | **Pareto 前沿**（多目标优化必画） | `figure_recipes_competition.md` | §3 |
+   | **预测值 vs 实际值 + 残差分布**（预测题必画） | `figure_recipes_competition.md` | §4 |
+   | **雷达图**（多方案/多指标对比） | `figure_recipes_competition.md` | §5 |
+   | **3D 曲面**（目标函数地形） | `figure_recipes_competition.md` | §6 |
+   | **中国省份地图**（含地理数据时） | `figure_recipes_competition.md` | §7 |
+   | **残差诊断四合一**（回归题必画） | `figure_recipes_competition.md` | §8 |
+   | 分组/堆叠柱状图 | `figure_recipes_basic.md` | §1 / §2 |
+   | 折线（渐变填充+极值标注） | `figure_recipes_basic.md` | §3 |
+   | 散点 + KDE 等高线 + 边际密度 | `figure_recipes_basic.md` | §4 |
+   | 热力图（聚类树+下三角遮罩） | `figure_recipes_basic.md` | §5 |
+   | 环形图 / 面积图 | `figure_recipes_basic.md` | §6 / §8 |
+   | **Rain Cloud**（分布对比，替代箱线图） | `figure_recipes_basic.md` §7 或 `academic.md` §7 | — |
+   | 棒棒糖 / 哑铃 / 斜率 / 凹凸图 | `figure_recipes_advanced.md` | §1–§4 |
+   | 桑基图 / 瀑布图 | `figure_recipes_advanced.md` | §5 / §6 |
+   | **SHAP 特征重要性**（机器学习题必画） | `figure_recipes_advanced.md` | §7 |
+   | Bland-Altman 一致性 | `figure_recipes_advanced.md` | §8 |
+   | 消融实验柱状图 / 训练曲线 | `figure_recipes_academic.md` | §1 / §2 |
+   | t-SNE / UMAP 降维 | `figure_recipes_academic.md` | §3 |
+   | 注意力热力图 / 超参灵敏度 | `figure_recipes_academic.md` | §4 / §6 |
+   | 损失地形 3D | `figure_recipes_academic.md` | §8 |
+   | Forest Plot / DID / Event Study / Placebo | `figure_recipes_empirical.md` | §1–§4 |
+   | 相关性热力图 / 双轴时序 / 残差诊断 | `figure_recipes_empirical.md` | §5 / §7 / §8 |
+
+   **查配方的两种方式**：
+   ```bash
+   # 方式一：按编号标题搜（推荐，先看目录）
+   grep -n '^## ' assets/recipes/figure_recipes_competition.md
+   # 方式二：用脚本按主题查
+   python assets/scripts/get_recipe.py --list
+   python assets/scripts/get_recipe.py <recipe-slug>
+   ```
+   查到后**读那一节的完整代码**再动手，不要只看标题就开始写。
+
+   ### 可直接运行的成品模板（`assets/scripts/templates/`）
+
+   除配方文档外，这里还有 **11 个可直接跑的成品脚本**（每个 6–16 KB，实际跑通、出 PDF+PNG+SVG）。
+   配方文档教你**版式**，这些模板给你**能跑的实现**——复杂图型优先用模板改数据，不要从零写：
+
+   | 脚本 | 画什么 | 什么时候用 |
+   |---|---|---|
+   | `make_prediction_marginal_grid.py` | 预测值-实际值 + 边际分布网格 | **预测题主力图**（比单张散点信息量大） |
+   | `make_cv_roc_ci.py` | ROC 曲线 + 置信区间 | 分类题评估 |
+   | `make_multiclass_shap_combo.py` | 多分类 SHAP 组合图 | 机器学习题特征解释 |
+   | `make_paired_raincloud.py` | 配对 Rain Cloud | 两组/配对样本分布对比（替代箱线图） |
+   | `make_grouped_corr_split_violin.py` | 分组相关性 + 分半小提琴 | 分组数据的关系分析 |
+   | `make_grouped_circular_heatmap.py` | 分组环形热力图 | 多组多维对比 |
+   | `make_correlation_pairgrid.py` | 相关性配对网格 | 多变量相关性总览 |
+   | `make_taylor_diagram.py` | Taylor 图 | 多模型精度对比（气象/预测类经典） |
+   | `make_rf_tpe_surface.py` | 随机森林 + TPE 超参响应面 | 超参调优可视化 |
+   | `make_nature_chord_diagram.py` | 弦图 | 流向/流量关系（Nature 风格） |
+   | `make_urban_park_cooling_combo.py` | 多面板组合图 | 综合结果展示（示例域可替换） |
+
+   **怎么用**：
+   ```bash
+   # 1) 先看它长什么样（每个脚本自带示例数据，直接跑就出图）
+   cd assets/scripts/templates && python make_prediction_marginal_grid.py
+   # 输出在 assets/scripts/outputs/（已 gitignore，不会污染仓库）
+
+   # 2) 复制到自己工作区，替换数据段
+   cp assets/scripts/templates/make_prediction_marginal_grid.py figures/gen_fig_q1.py
+   # 3) 改成项目数据 + 补 setup_style/PALETTE（模板本身是自包含风格，但本插件要求统一调色板）
+   ```
+
+   ⛔ **注意两条**：
+   - 模板默认输出 `outputs/` 下的 PNG+PDF+SVG 三份；进论文的只用 PDF，PNG/SVG 可删。
+   - 模板自带一套配色，**本插件要求统一用 `PALETTE`** —— 复制后把颜色改成 `PALETTE[n]` 并调
+     `setup_style()`，否则 `figure_check.sh` 会报硬编码颜色。
+   - 模板文件名不要直接改成 `gen_fig_*`（那是数据图脚本前缀，会被闸按数据图规则检查）；
+     先改完配色与数据引用，确认符合规范后再改名。
+
+   ### 禁止图内写说明文字（这条进闸）
+
+   图里只准标**数值**或**短锚点标签**（如 `8188.06`、`45%`、`最优解`、`肘部 k=8`）。
+   成句的说明、结论、口径（"因此最优取 8 个点"、"样本仅 530 条说明高估"）**一律写进正文**。
+   `figure_text_budget.py` 会判违规；轴标签/图例可以 >5 汉字，但不许有句号分号。
+
 3. **统一风格**：每个脚本开头
    `from plot_utils import setup_style, save_fig, PALETTE`（`assets/scripts/plot_utils.py`），
    调 `setup_style()`；颜色一律 `PALETTE[n]` / `COLORS['up'/'down'/'highlight']`；

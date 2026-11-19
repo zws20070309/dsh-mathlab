@@ -45,6 +45,11 @@ BRIEF.json 最小 schema：
 按这个顺序先做只读侦察（**不要问用户"你的题是哪个竞赛"——文件名里通常写着**）：
 
 ```bash
+# 0) 环境体检（先跑，缺工具的话后面全是空谈）
+python tools/doctor_check.py .
+#   缺 xelatex → 别急着问"要不要 LaTeX"，先告诉用户必须装 TeX
+#   缺 chrome  → 用户想选 html 流程图时当场指出矛盾
+
 # 题面文件
 ls user_data/ 2>/dev/null || ls *.pdf *.docx 2>/dev/null
 # 题面正文里找竞赛名与编号
@@ -56,6 +61,12 @@ cat .mathlab/BRIEF.json 2>/dev/null
 ```
 
 把能推断的都推断出来，**只把推断不出来的拿去问**。
+
+**环境体检的结果会改变选项标注**（不是改变问题本身）：
+- 缺 `xelatex` → 先解决编译器，别问了（没它出不了 PDF）
+- 缺 `chrome` → 流程图 HTML 选项标注「（本机未装 Chrome，需先安装）」
+- 缺 `drawio` → DrawIO 选项标注「（导出需手动操作）」
+- 缺 `pdftoppm` → 说明「视觉检查将不可用」
 
 ### 2. 一次性问完（用 `ask_user_question`，不要连问多轮）
 

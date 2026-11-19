@@ -80,3 +80,7 @@ KaiTi.ttf
 LiSu.ttf
 SimHei.ttf
 YaHei.Consolas.1.11b.ttf
+
+# 绘图模板跑测试时的输出（不进仓库）
+assets/scripts/outputs/
+assets/scripts/.mplconfig/

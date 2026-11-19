@@ -53,21 +53,50 @@ echo "=== 引用但不存在的图（必须为空）==="; comm -13 /tmp/figs.txt
 目录下的封面文件（cover/title）**——`\begin{document}` 之后第一段必须是封面复刻代码或 `\maketitle`。
 
 
-章节骨架（按竞赛模板与实际子问题数调整，**不硬凑三问**）：封面 → 摘要+关键词 → 一、问题重述 →
-二、问题分析 → 三、模型假设 → 四、符号说明 → 五、数据预处理与 EDA → 六…N、各问模型的建立与求解 →
-灵敏度分析与模型检验 → 模型的评价与推广 → 参考文献 → 附录（代码）。合并还是拆章按依赖关系决定：
-相邻问题共用一套机理/数据链时可合并，独立模型必须分开命名（见
+### 各竞赛模板的**真实**章节文件清单（从 `assets/templates/` 磁盘实测，不是猜的）
+
+⛔ **必须按所选模板的真实文件名建 `sections/`**——`main.tex` 里的 `\input{sections/xxx}` 已经写死，
+文件名对不上就编译失败。下面是从每个模板的 `main.tex` 实际引用的 `\input` 清单读出来的：
+
+| 模板 | sections 文件（按 `main.tex` 的 `\input` 顺序） |
+|---|---|
+| `cumcm`（国赛） | `1_restatement` `2_analysis` `3_assumptions` `4_symbols` `5_problem1` `6_problem2` `7_problem3` `8_sensitivity` `9_evaluation` `A_code` |
+| `huazhong`（华中杯） | 同 cumcm（10 个） |
+| `mathorcup` / `mathorcup_bigdata` | `1_restatement` `2_analysis` `3_assumptions` `4_symbols` `5_problem1` `6_problem2` `7_problem3` `8_evaluation` `A_code` |
+| `changsanjiao` / `diangongbei` / `huashubei` / `wuyi` | 同 mathorcup（9 个，无 sensitivity） |
+| `apmcm_zh` | `1_restatement` … `7_problem3` `8_sensitivity` `9_evaluation` `A_code`（10 个） |
+| `huawei`（华为杯） | `1_restatement` … `9_evaluation`（**10 个但附录在 `appendix/A_code`**，不在 `sections/`） |
+| `default`（通用水赛） | `1_restatement` `2_analysis` `3_assumptions` `4_symbols` `5_problem1` `6_problem2` `7_problem3` `8_sensitivity` `9_evaluation` `A_code` |
+| `mcm`（美赛/英文） | `1_introduction` `2_assumptions` `3_model_design` `4_solution` `5_sensitivity` `6_strengths_weaknesses` `7_conclusions` `A_code` |
+| `apmcm`（亚太/英文） | 同 mcm（8 个） |
+| `stats`（统计建模） | `1_introduction` `2_method` `3_data` `4_analysis` `5_results` `6_conclusion` |
+| `dongsansheng`（东三省） | `abstract` + `1_restatement` … `8_evaluation` `A_code`（**有独立 abstract 文件**） |
+| `shuweibei`（数维杯） | `Abstract` `Introduction` `Appendices1`（在**模板根目录**，不在 `sections/`） |
+
+**子问题数不是 3 个怎么办**：把多出来的问题插在 `7_problem3` 之后、`8_sensitivity`/`8_evaluation` 之前，
+命名 `7_problem3` → `8_problem4` → …，并**同步改 `main.tex` 的 `\input` 顺序**。
+少一个子问题就删掉对应 `\input` 行 + 不建那个文件，**不要留空文件骗编译**。
+
+章节语义（按竞赛模板与实际子问题数调整，**不硬凑三问**）：
+封面 → 摘要+关键词 → 问题重述 → 问题分析 → 模型假设 → 符号说明 → 数据预处理与 EDA →
+各问模型的建立与求解 → 灵敏度分析与模型检验 → 模型的评价与推广 → 参考文献 → 附录（代码）。
+合并还是拆章按依赖关系决定：相邻问题共用一套机理/数据链时可合并，独立模型必须分开命名（见
 `assets/rules/modeling_paper_contract.md` §2）。
+
+**摘要写法**读 `assets/rules/abstract_writing_contract.md`；
+**竞赛特有的格式硬要求**读 `assets/rules/competition_paper_rules.md`（摘要/版面/假设/符号/封面的竞赛口径）；
+**图文交错与 LaTeX 约束**读 `assets/rules/writing_rules.md`（图前图后各要一段解释、LaTeX 排版禁忌、
+摘要页数与版面要求）。这三份是 paper 步的必读，不是可选项。
 
 跳步条件：某章已有正文、且其数字来源（`RESULTS.md` 行号）未变、`writing_check.sh` 有本轮通过记录 →
 可跳过重写该章；闸必须在本步结束时整体重跑一次。
 
 ## 执行步骤
 
-1. **确认模板与骨架**：题面指定竞赛 → 查 `assets/templates/` 对应目录（实际 16 个目录，含 `default`）。
-   注意：模板目录**不能独立编译**（缺 `sections/` 章节骨架），只作正文骨架与格式参考，不要整目录拷来
-   直接 `\input`。格式硬要求读 `assets/rules/cumcm_2026_format.md`（国赛）或
-   `assets/rules/huawei_cup_paper_contract.md`（华为杯）。
+1. **确认模板与骨架**：题面指定竞赛 → 查 `assets/templates/` 对应目录（实际 16 个目录，含 `default`），
+   按上表建 `sections/`。模板的 `sections/` 已有**占位骨架**（标题+占位正文），可以复制过来再逐章替换，
+   但**必须替换掉占位文字**（`verity`/`verify` 步会把占位符判为硬错误）。格式硬要求读
+   `assets/rules/cumcm_2026_format.md`（国赛）或 `assets/rules/huawei_cup_paper_contract.md`（华为杯）。
 2. **建 `paper/main.tex`**：preamble 只放模板要求的宏包与字体；`\begin{document}` 后先封面（用户图复刻或
    `\maketitle`），再 `\input{sections/...}` 逐章。**不要写 `\tableofcontents`**（国赛禁止目录）。
 3. **摘要最后写，且必须自洽**：开头 1–2 句交代场景与总体思路；**每问独占一段并以"针对问题一/二…"开头**；
