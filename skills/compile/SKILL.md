@@ -13,16 +13,20 @@ description: 编译合规（第七步）—— 用 xelatex 多轮真编译出 PD
 
 已在本机核验的编译环境事实：
 - `xelatex` 可用（MiKTeX，`xelatex --version` 正常）。
-- **`latexmk` 在本机不可用**：MiKTeX 找不到 perl（`MiKTeX could not find the script engine 'perl'`），
-  `latexmk -v` 直接失败。这是**本机现象，不是全局禁用**——编译走下面第 3 步的双路线。
+- **`latexmk` 可用**：perl 没进系统 PATH，但 **Git 自带**（`C:\Program Files\Git\usr\bin\perl.exe`）。
+  `lib/gates.js` 的 `findGitPerl()` 会自动发现它并只给 compile 类 checker 前置 PATH，
+  `probeToolchain()` 实测返回 `latexmk:true, perl:true`。**不要看到系统 PATH 没 perl 就断言 latexmk 不可用**——
+  先看 `probeToolchain()` 的结果。
 - `pdffonts` / `pdfinfo` / `pdftoppm` 随 MiKTeX 提供，可直接用于字体嵌入、页数与逐页出图检查。
 
 **编译路线（固定策略，两条都要过同一套成功判据）**：
-1. **优先 `latexmk -xelatex`**（环境齐备时它自动处理轮数、bibtex/biber 与重跑，最省事）；
-2. **若 `latexmk` 因缺 perl 等环境原因失败，自动回落到显式多轮 `xelatex`**（配 `bibtex`/`biber` 按需），
+1. **优先 `latexmk -xelatex`**（它自动处理轮数、bibtex/biber 与重跑，最省事）；
+2. **若 `latexmk` 真跑失败（例如目标机器确实没有 perl），自动回落到显式多轮 `xelatex`**（配 `bibtex`/`biber` 按需），
    不重试 latexmk、不改判定标准。回落不是降级验收：两条路线都必须通过第 4 步同一套成功判据
    （退出码 0、日志无 `! ` 错误、`Output written on main.pdf (N pages)` 的 N > 0、
-   `grep -c 'Missing character'` == 0）。**本机实测走的是回落路线**。
+   `grep -c 'Missing character'` == 0）。
+3. **判断 latexmk 是否可用要用退出码，不要用"PATH 上有没有 latexmk"或"stdout 有没有版本串"**：
+   实测缺 perl 时 `latexmk -v` 退出码是 **1**、报错在 **stderr**、stdout 为空——三种判据里只有退出码靠得住。
 
 ## 必须产出
 

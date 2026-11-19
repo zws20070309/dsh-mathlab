@@ -442,13 +442,25 @@ console.log(r.results.map((x) => [x.name, x.status, x.isolated]));
 
 ---
 
-## 4. 已知限制（实测，不是推测）
+## 4. 已知限制与修复状态（实测，不是推测）
 
-1. **16 个竞赛模板不能独立编译。** 每个 `main.tex` 都有 9~10 条 `\input{sections/…}`，而模板目录里 `sections/` 数量为 **0**。模板是**版式资产**：提供 `.cls`、封面、页边距、页码格式，章节骨架要你自己写（`skills/paper/SKILL.md` 给了骨架）。
-2. **`latexmk` 需要 perl；本机缺 perl。** 实测 `latexmk -v` 失败、`xelatex --version` 通过，所以 `probeToolchain()` 会先报 `perl: false`，编译走**直接调 `xelatex`**（`compile_check.sh` 内部也是这条路线），不要指望 `latexmk -pdf` 的自动多遍。
-3. **视觉审查脚本需要 Python 3.11。** `data_fig_vision_check.py` / `drawio_vision_check.py` / `tikz_vision_check.py` 依赖只有 `.pyc` 的 `trusted_gateway_config`，其 magic number 是 CPython **3.11**；3.10 / 3.13 下导入即 `ImportError: bad magic number`。本机默认 `python` 是 3.10.11，所以这三个在 `CHECKER_SPECS` 里登记为 `enabled: false`，`runGate` 记为 `skipped`（**永不当 pass**）。改用 3.11 运行时后它们返回 `rc=2` = 「无法判定」，仍不是通过。
-4. **大字体需自备。** `assets/templates/` 入库 62 个文件，另有 **11 个大字体**（单文件 >5 MB，合计 138.69 MiB）按 `.gitignore` 排除，不在仓库里。需要它们（`simsun.ttc`、`simkai.ttf`、`SimHei.ttf`、`KaiTi.ttf` 等）时自行按各模板 `.cls` 引用路径放置；缺失时编译直接报错，**不静默降级**。
-5. **`assets/templates/` 里有 5 处引用不存在的外部文件**（`shuweibei/main.tex:184,461,492,631,636`）。用该模板时缺图/缺代码属于预期，需自己补。
+> 这一节原来的五条限制**已经全部修掉了**。下面记录每条的原问题、现在的状态、以及仍然存在的边界——这样你不必踩我们已经踩过的坑。
+
+| # | 原问题 | 现在的状态 | 仍存在的边界 |
+|---|---|---|---|
+| 1 | 16 个模板缺 `sections/` 骨架，不能独立编译 | **已修**。`tools-src/scaffold-sections.mjs` 按各模板 `\input` 清单补齐 136 个骨架文件（139 条引用全覆盖，幂等、`--dry-run` 可预览）。真实 clone 状态（只拷 git 跟踪文件、沙箱字体数 0）下 **16/16 模板两轮 xelatex 全部 EXIT=0 / pages>0 / Missing character=0** | 骨架是**占位正文**（语义正确的章节标题 + 一句说明），正式论文必须整段替换。不会替你写内容 |
+| 2 | `latexmk` 找不到 perl，只能直调 xelatex | **已修**。`findGitPerl()` 从 Git Bash 推导 `usr\bin\perl.exe`（要求文件存在**且** `perl -v` rc=0，不猜路径），只给 compile 类 checker 前置。实测 `probeToolchain()` → `latexmk:true, perl:true`，latexmk 真编译出 PDF | 非编译类 checker **刻意不**前置 Git `usr/bin`（那里有 366 个 exe，会静默换掉 Windows 的 grep/find/sed）。真没有 Git perl 的机器仍会报 `perl:false` 并回落 xelatex |
+| 3 | 视觉审查脚本要 Python 3.11，3.10 下 ImportError | **已修**。`tools/trusted_gateway_config.py` 用纯标准库实现同样 4 个函数（含按 RFC 8032 的 Ed25519 验签），3.10 下三个脚本可正常 import；与 3.11 原 `.pyc` 对拍 **1848 组输入 0 差异** | 视觉检查器现在**有条件启用**：没配视觉凭证 → `not-configured`（不阻断，但 `summary.unconfigured` 会列出来，绝不会显示成通过）；配了凭证才会真跑，跑不通记 `unavailable` 进 `requiresAction` |
+| 4 | 11 个大字体（138 MiB）需自备 | **部分修复**。`tools-src/font_doctor.py` 自动体检、按平台标注上下文、给开源替代建议；4 个模板的等宽字体改为 `\IfFontExistsTF` 三级回落（原字体 → Consolas → Courier New → TeX 默认），16 个模板在**零字体沙箱**里都能编译 | 商业字体（SimSun/SimHei/Times New Roman、方正 fsGB2312/fzxbsongti）**仍不分发**——那是授权问题，不是技术问题。装了字体就用原版式，不装就用开源替代，两者的代码块字形有差异 |
+| 5 | `shuweibei` 引用 5 处不存在的外部文件 | **已修**。补了 `gonghao.pdf` / `fig1.pdf` / `fig4.pdf`（占位）与 `code/*.m`、`*.cpp`（最小可编译示例），文件头均标明"占位，正式论文请替换" | 占位内容**无学术价值**，用这个模板时必须替换 |
+
+### 一个值得你知道的验证陷阱
+
+我们最初报告"15/16 模板通过"是**假绿**：验证脚本复制了整个模板目录，把磁盘上未入库的大字体也复制进了沙箱，把本该失败的模板"喂"活了。
+改成只复制 `git ls-files` 的输出（= 真实 clone 状态）后，立刻暴露 3 个模板原本是坏的。
+
+**结论**：模板/资产类验收必须用 git 跟踪文件构造沙箱，不能复制工作区。这条已写进 `test/` 的注释里。
+
 
 ---
 
