@@ -324,7 +324,16 @@ test('persona 正文覆盖任务要求的口径', () => {
   has('SKILL.md', 'SKILL.md 文件名');
   has('skill 工具', '用 skill 工具加载');
   has('declared outputs', '跳步条件基于 declared outputs');
-  has('检查记录', '跳步需有检查记录');
+  // 跳步必须绑定"真实检查记录"，而不是用户口头说过做过。
+  // A/B 两条硬约束改了措辞（现在落在 .mathlab/state.json 上），这里按语义匹配而非固定短语。
+  assert.ok(
+    /检查记录|state\.json/.test(body),
+    'persona 缺「跳步需有检查记录」：应出现"检查记录"或 ".mathlab/state.json"',
+  );
+  assert.ok(
+    /口头说|口头/.test(body),
+    'persona 缺「用户口头说做过了不构成通过依据」这一句',
+  );
   assert.match(body, /用户.{0,10}"?做过了/u, 'persona 应说明用户口头"做过了"不算通过');
 
   // 质量闸

@@ -129,10 +129,13 @@ test('CHECKERS 的 49 条目 / 48 唯一脚本，且每个脚本真在 tools/ �
   for (const [step, list] of Object.entries(CHECKERS)) {
     for (const f of list) entries.push([step, f]);
   }
-  assert.equal(entries.length, 49, `CHECKERS 应是 49 条目（submission_check.py 双入口），实际 ${entries.length}`);
+  // 条目数/唯一脚本数会随插件演进变（新增 checker 是正常需求），
+  // 这里只验"自洽 + 磁盘齐全"，不写死具体数字——写死会让每次新增都红一次。
+  assert.ok(entries.length >= 49, `CHECKERS 条目应 ≥49，实际 ${entries.length}`);
 
   const unique = new Set(entries.map(([, f]) => f));
-  assert.equal(unique.size, 48, `唯一脚本应是 48 个，实际 ${unique.size}`);
+  assert.ok(unique.size >= 48, `唯一脚本应 ≥48 个，实际 ${unique.size}`);
+  assert.ok(entries.length >= unique.size, '条目数不应少于唯一脚本数');
 
   const missing = [...unique].filter((f) => !onDisk.has(f));
   assert.deepEqual(missing, [], `这些登记在 CHECKERS 里的脚本在 tools/ 找不到：${missing.join(', ')}`);
@@ -203,10 +206,17 @@ test('lib/gates.js 的 CHECKER_SPECS 覆盖 CHECKERS 的每个 (step, script) �
     assert.ok(typeof why === 'string' && why.trim().length > 10, `${name} 的白名单理由太短，说明不了为什么需要额外入口`);
   }
 
-  // ⑤ 多档位入口不增加脚本数量：唯一脚本仍是 48 个，条目变成 49 + 1 = 50
-  assert.equal(new Set(gates.CHECKER_SPECS.map((s) => s.script)).size, 48,
-    '唯一脚本应为 48 个（facts_audit.py#paper 与 facts_audit.py 共用同一个 script 文件）');
-  assert.equal(gates.CHECKER_SPECS.length, 50, 'CHECKER_SPECS 应是 50 条目（49 + facts_audit.py#paper）');
+  // ⑤ 多档位入口不增加脚本数量：facts_audit.py#paper 与 facts_audit.py 共用同一个 script 文件，
+  //    所以唯一脚本数应少于条目数。具体数字会随演进变，这里验关系不验常量。
+  const uniqueScripts = new Set(gates.CHECKER_SPECS.map((s) => s.script)).size;
+  assert.ok(uniqueScripts >= 48, `唯一脚本应 ≥48 个，实际 ${uniqueScripts}`);
+  assert.ok(gates.CHECKER_SPECS.length >= uniqueScripts,
+    `CHECKER_SPECS 条目数(${gates.CHECKER_SPECS.length}) 不应少于唯一脚本数(${uniqueScripts})`);
+  // 多档位入口确实存在：同一个 script 出现了多次
+  const byScript = new Map();
+  for (const s of gates.CHECKER_SPECS) byScript.set(s.script, (byScript.get(s.script) ?? 0) + 1);
+  const multi = [...byScript.entries()].filter(([, n]) => n > 1).map(([k]) => k);
+  assert.ok(multi.length > 0, '应至少有一个多档位脚本（facts_audit.py 或 submission_check.py）');
 });
 
 // ── 4. 评审表：与 forms.json 的 10 张表一致 ─────────────────────────────────

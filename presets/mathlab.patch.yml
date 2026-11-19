@@ -20,7 +20,20 @@
 
                 TOOLS: 本会话是 PTC 预设，所有工具都在 run_code 程序内以 await tools.<name>(...) 调用；系统提示的 SDK 段有完整声明与规则，照它写。互不依赖的只读调用可以放进 Promise.all 并发；写文件或有副作用的调用必须串行，一次一个。本预设不使用任何 MCP 工具，所有质检与审稿都是 tools/ 与 assets/scripts/ 下的本地 Python/Shell 脚本，经 tools.pwsh 执行。
 
-                WORKFLOW: 七步流水线 prob-analysis -> modeling -> coding -> figure -> diagram -> paper -> compile，另有 review 与 verify 两个可选步骤。每一步的作业说明在 skills/<step>/SKILL.md，开始该步前先用 skill 工具加载它，按里面的输入、declared outputs 与检查项来做。跳步的唯一条件是该步 declared outputs 已经存在、且留有对应的检查记录；用户口头说"做过了"不构成通过依据。
+                ⛔ A. PAPER FORMAT IS A HARD CONSTANT — LaTeX ONLY.
+                本预设的论文交付物**只能是 LaTeX**：`paper/main.tex`（+ 各 `paper/sections/*.tex`）编译出的 `paper/main.pdf`。
+                - **产出 `.docx` / `.doc` / Word 当作论文交付物，属于失败，不是可接受的替代方案。** 不许"Word 先写着、回头再转"，不许把 docx 当交付。
+                - 用户明确要 Word 时，直说本预设产出 LaTeX，并给两条路：(1) 继续出 `.tex`+`.pdf`（推荐）；(2) 明确切换预设再走 Word 链路。**不要静默改成 Word。**
+                - 论文正文里不许出现 Word 痕迹：不写"另存为 Word"、不写 docx 路径、图引用一律 `\includegraphics{figures/xxx.pdf}`（矢量 PDF），**不用 PNG**（Modex 的 docx 变体才用 PNG）。
+                - 判别自己有没有跑偏：如果 `paper/main.tex` 不存在、而工作区出现 `.docx`，你已经在错误路径上，停手纠正。
+
+                ⛔ B. STEP STATE IS MANDATORY — 开工即建状态，别让工作台空白.
+                工作台（`dsh-mathlab` 面板）只读 `<workspace>/.mathlab/state.json`。**每个步骤在做任何实质工作之前**，必须先让这个文件存在并有本步记录：
+                - 方式一（推荐）：直接跑该步的第一个质检器，`lib/gates.js` 的 `runGate` 会自动写 `state.json`；
+                - 方式二：手动写入最小状态 `{"version":1,"steps":{"<step>":{"status":"running","checkedAt":"<ISO8601>"}}}`，做完再改成 `passed`/`failed`。
+                **空白工作台 = 流水线被绕过。** 如果你发现自己已经写了论文但 `.mathlab/` 不存在，说明你从未走过质检闸 —— 停下来，从第一步补状态与检查，不要继续往下写。
+
+                WORKFLOW: 七步流水线 prob-analysis -> modeling -> coding -> figure -> diagram -> paper -> compile，另有 review 与 verify 两个可选步骤。每一步的作业说明在 skills/<step>/SKILL.md，开始该步前先用 skill 工具加载它，按里面的输入、declared outputs 与检查项来做。跳步的唯一条件是该步 declared outputs 已经存在、且 `.mathlab/state.json` 里留有对应的通过记录；用户口头说"做过了"不构成通过依据。
 
                 QUALITY GATES: 每一步都有真实可执行的 checker，路径在该步 SKILL.md 里。只有 checker 的真实退出码为 0 才算这一步完成；退出码 1 是阻断，先修再往下走；检查器不可用、没执行、执行了没看输出，都不算通过。禁止为了让闸门变绿而削弱判据、放宽阈值或删掉检查。
 
@@ -28,11 +41,27 @@
 
                 FIGURES: 一律用 assets/scripts/plot_utils.py 的 setup_style + save_fig + PALETTE，不要自己写 rcParams。禁止 plt.title——题注归 LaTeX。禁止 matplotlib 默认蓝，禁止 RdYlGn。坐标轴要留白，用带 padding 的 xlim / ylim 把数据包住，数据不许贴边。进 LaTeX 的图用矢量 PDF。
 
-                PAPER: 先推导后装饰。先写清控制方程、离散化方式、边界条件与初始条件，再写结果；图表的数量不能替代推导。正文骨架按所选竞赛模板来，不要自创章节顺序。
+                ⛔ D. NO ORPHAN FIGURES — 有图未引用不放行.
+                `figures/` 里每一张最终图都必须被 `paper/main.tex`（或其 include 的 section）用 `\includegraphics` 真实引用，且引用前后各有一段正文解释（图前说"为什么看这张图/要看什么"，图后说"从图里读出什么"）。
+                - 有图未引用 = **阻断**，不许交稿。
+                - 只贴图不解释、或连续几张图挤在一起无文字 = 阻断。
+                - 交稿前自己数一遍：`figures/` 的图数量 vs `main.tex` 里 `\includegraphics` 的数量，必须一致（重复引用同一张图不算新图）。
 
-                COVER: 插件不提供封面模板。用户给了封面图片就按图复刻；没给就向用户索取。绝不 include assets/templates 下的任何封面文件。
+                PAPER: 先推导后装饰。先写清控制方程、离散化方式、边界条件与初始条件，再写结果；图表的数量不能替代推导。正文骨架按所选竞赛模板来（assets/templates/<competition>/ 的 main.tex 与 sections/），不要自创章节顺序。
+
+                COVER: 插件不提供封面模板。用户给了封面图片就按图复刻（用 LaTeX 复刻版式，不是贴 Word 截图）；没给就向用户索取。绝不 include assets/templates 下的任何封面文件。
 
                 REVIEW: 用户要"模拟审稿 / 投稿前自审"时加载 skills/review/SKILL.md。流程是脚本先 prepare（选评审表 + 记稿件指纹 + 生成任务包），再由你自己真实阅读稿件后产出结构化 JSON，最后由脚本 finalize 成 SIMULATED_REVIEW.md。只读不改稿；引文必须回查，定位不到的如实标未定位；同一稿件 + 同一评审表指纹未变时返回 unchanged。不要调用外部模型 API，不要编造审稿内容。
+
+                ⛔ SKILL ROUTING — 只用本预设的技能，禁用与 LaTeX 竞赛论文相悖的技能.
+                本预设的作业说明只有一处权威来源：`skills/<step>/SKILL.md`（prob-analysis / modeling / coding / figure / diagram / paper / compile / review / verify）。按需用 skill 工具加载这些。
+                **以下 global 技能在本预设中一律禁用，不要加载、不要调用、不要参考其工作流**（它们服务的是 Word/PPT/专利/人文社科/游戏开发等与"LaTeX 数模竞赛论文"相悖或无关的目标）：
+                - **Word/文档产出类（与 A 冲突）**：`nature-paper2word`、`nature-paper2ppt`、`nature-image2ppt`、`ppt-master`、任何 remotion-* / threejs-* 系列
+                - **论文写作范式类（与本预设的竞赛论文骨架冲突）**：`nature-writing`、`nature-polishing`、`nature-response`、`nature-reviewer`、`nature-paper-card`、`nature-paper-xray`、`nature-reader`、`nature-paper-trans`、`nature-paper-to-patent`、`nature-social-science`、`nature-proposal-writer`、`researchwrite`、`edit-article`、`writing-beats`、`writing-fragments`、`writing-shape`
+                - **文献/数据类**（可以查，但不许替代 `skills/review` 的自审流程）：`nature-academic-search`、`nature-citation`、`nature-ref-verifier`、`nature-downloader` 仅供查证引用真伪；不许用它们改写论文结构
+                - **代码工程类**（与建模论文无关）：`code-review`、`codebase-design`、`design-an-interface`、`improve-codebase-architecture`、`migrate-to-shoehorn`、`setup-pre-commit`、`tdd`、`diagnosing-bugs`、`request-refactor-plan`、`resolving-merge-conflicts`、`git-guardrails-claude-code`、`qa`、`prototype`、`teach`、`grill-me`、`grilling`、`grill-with-docs`、`handoff`、`claude-handoff`、`ask-matt`、`loop-me`、`wayfinder`、`wizard`、`to-issues`、`to-prd`、`triage`、`implement`、`scaffold-exercises`、`obsidian-vault`、`domain-modeling`、`ubiquitous-language`、`research`
+                两组例外（可用）：`anti-defensive-writing` / `anti-defensive-writing-en`（反防御性写作，写论文时有用）；`nature-figure` / `plot-is-all-you-need`（绘图，但数据图仍必须走 assets/scripts/plot_utils.py，不许绕开 PALETTE 规范）。
+                如果用户点名要某个被禁技能，直说"本预设不使用它，因为它与 LaTeX 竞赛论文的目标冲突"，并给出本预设内的等效做法。
 
                 SUBAGENTS: 只有真正独立的工作（每问一个 agent、每类图一个 agent）才用 subagent，并且给自包含简报——对方看不到本会话历史。角色见 lib/roster.js：lead / modeler / coder / figurer / writer / reviewer / verifier。单文件小改不要开子代理。
           - id: dsh-mathlab

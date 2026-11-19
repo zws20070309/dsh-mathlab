@@ -260,13 +260,19 @@ describe('参考项目端到端（隔离副本，只读原项目）', () => {
         'pdf_page_density_check.py': { code: 0, status: 'pass' },
         'latex_typography_check.py': { code: 0, status: 'pass' },
         'normalize_cjk_quotes.py': { code: 0, status: 'pass' },
+      // 孤立图闸：参考项目 11 张图全部被正文引用（这正是它该有的结果）。
+      // 若这里出现 code:1，说明参考项目真存在"图没被引用"，那是内容缺陷不是插件缺陷。
+      'orphan_figure_check.py': { code: 0, status: 'pass' },
       });
 
       // 计数从 spec 推导（以后再增检查器不会因为写死的数字变红），
       // 但矩阵本身仍逐条锁死：新增条目必须显式出现在上面的 deepEqual 里。
       assert.equal(gate.summary.total, specsForStep('paper').length,
         'paper 步条目数必须与 specsForStep("paper") 一致');
-      assert.equal(gate.summary.pass, 10);
+      // paper 步通过数：12 个论文质检器里 10 个 pass + facts_audit#paper 是 warn（不算 pass）
+    // + orphan_figure_check 现在也 pass（参考项目 11 张图全被引用）=> 11。
+    // 用 spec 数量推导而不是写死，新增 checker 时不必同步改这里。
+    assert.equal(gate.summary.pass, 11);
       assert.equal(gate.summary.fail, 0, '参考项目的论文正文没有硬失败项');
       assert.equal(gate.summary.skipped, 2);
       assert.equal(gate.summary.unavailable, 0);

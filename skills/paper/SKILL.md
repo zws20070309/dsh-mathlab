@@ -12,6 +12,10 @@ description: 竞赛论文（第六步）—— 按所选竞赛模板的正文骨
 
 ## 必须产出
 
+> ⛔ **本步的交付物只能是 LaTeX。** `paper/main.tex` + 编译出的 `paper/main.pdf` 是唯一论文形态。
+> 产出 `.docx` / `.doc` / Word 当作论文交付 = **失败**，不是替代方案。用户要 Word 时直说本插件产出 LaTeX，
+> 让他选"继续出 LaTeX"或"换预设走 Word 链路"，**不许静默改成 Word**。
+
 | 路径 | 内容 | 机器判定标准 |
 |---|---|---|
 | `paper/main.tex` | 主文件：模板 preamble + `\begin{document}` + 各 section 的 `\input`/`\include` | 存在、能解析；`\input` 的章节文件都存在 |
@@ -19,10 +23,35 @@ description: 竞赛论文（第六步）—— 按所选竞赛模板的正文骨
 | `paper/references.bib` | 参考文献库（无 DOI 的条目须标 `[VERIFY]` 或给出可核实标识） | `bib_authenticity_check.py` 无 HARD FAIL；正文 `\cite` 都能对应真实条目 |
 | `paper/AI_USAGE_DECLARATION`（或模板规定的位置） | 若使用过 AI 工具，按规则写正文声明并另生成详情文件 | 格式服从 `assets/rules/ai_disclosure_rules.md` |
 | `figures/latex_includes.tex` | 由第 4/5 步生成，本步只引用不改尺寸 | `fig_size_consistency_check.py` 不报"被改" |
+| — | **所有图必须被正文引用** | `figures/` 里每张最终图都能在 `main.tex`（或其 include 的 section）里找到对应 `\includegraphics`；数量一致（见下「孤立图阻断」） |
+
+### ⛔ 孤立图阻断（交稿前必查）
+
+`figures/` 里有图、正文没引用 = **阻断，不许交稿**。这不是建议，是判据：
+
+1. 列出 `figures/` 下所有最终图（`.pdf`；`.png` 只允许作为 Word 路线的残留，本插件不用）。
+2. 在 `paper/main.tex` 与所有被 include 的 section 里收集 `\includegraphics{...}` 的目标。
+3. 两份清单的**差集必须为空**：
+   - 有图未引用 → 阻断，回正文补引用与解释；
+   - 引用了不存在的图 → 阻断，编译会失败，回第 4/5 步补图。
+4. 每张被引用的图，**图前**要有一句"为什么看这张图/要看什么"，**图后**要有一段"从图里读出什么"。只贴图不解释、或连续几张图挤在一起无文字，同样阻断。
+5. 同一张图被引用两次不算新图；多子图（`subfigure`）按一张图计。
+
+自检命令（工作区根执行，Git Bash）：
+
+```bash
+# 图形清单 vs 引用清单，两个文件都应为空
+ls figures/*.pdf 2>/dev/null | xargs -n1 basename | sed 's/\.pdf$//' | sort > /tmp/figs.txt
+grep -rhoE '\\includegraphics(\[[^]]*\])?\{[^}]+\}' paper/ \
+  | sed -E 's/.*\{(.*)\}/\1/' | xargs -n1 basename 2>/dev/null | sed 's/\.pdf$//' | sort -u > /tmp/used.txt
+echo "=== 有图未引用（必须为空）==="; comm -23 /tmp/figs.txt /tmp/used.txt
+echo "=== 引用但不存在的图（必须为空）==="; comm -13 /tmp/figs.txt /tmp/used.txt
+```
 
 **封面**：本插件不提供封面模板。用户提供封面图片时，按图复刻版式、字段与字体，编译为第 1 页；
 未提供时向用户索取，**不得自行编写封面**。正文严格遵循所选竞赛模板的章节骨架，但**不得 include 模板
 目录下的封面文件（cover/title）**——`\begin{document}` 之后第一段必须是封面复刻代码或 `\maketitle`。
+
 
 章节骨架（按竞赛模板与实际子问题数调整，**不硬凑三问**）：封面 → 摘要+关键词 → 一、问题重述 →
 二、问题分析 → 三、模型假设 → 四、符号说明 → 五、数据预处理与 EDA → 六…N、各问模型的建立与求解 →
@@ -108,6 +137,11 @@ docstring 为准，不套统一 0/1/2/3，由 `lib/gates.js` 解释。
 - 禁止 include 模板目录下的封面文件（cover/title）；没有用户封面图时禁止自行编一个。
 - 禁止写 `\tableofcontents`/图目录/表目录（国赛明确禁止）。
 - 禁止编造任何数值、实验、文献；查不到就写 `AUTHOR_INPUT_NEEDED` + 原因。
+- **⛔ 禁止把论文写成 Word / `.docx` / `.doc`。** 本插件只产出 LaTeX（`paper/main.tex` → `paper/main.pdf`）。
+  用户要 Word 时直说本插件产出 LaTeX，让他选"继续 LaTeX"或"换预设走 Word 链路"，**不许静默改格式**。
+- **⛔ 禁止让 `figures/` 里有图未被引用。** 有图未引用 = 阻断，交稿前必须 `orphan_figure_check.py` 退出码 0。
+- **⛔ 禁止用 `.png` 当进 LaTeX 的图。** 矢量 PDF 优先；`\includegraphics{figures/xxx.pdf}`。PNG 只用于
+  Word 路线（本插件不走那条路），或确实必须位图时（照片/热力图栅格）在报告里写明理由。
 - 禁止把内部工程语汇（质检、闸、口径、流水线、产物、prompt、TODO、PLACEHOLDER、待补充）写进正文。
 - 禁止只报数不解释、只贴图不分析、用图的张数替代推导。
 - 禁止擅自改图的 width/height（照 `latex_includes.tex`）。
