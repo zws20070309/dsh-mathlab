@@ -16,6 +16,10 @@ dist/
 # 建模工作区产物（不纳入插件仓库）
 workspace/
 runs/
+# 插件的运行时状态：gates 写 .mathlab/state.json，vision 台账写 .mh/
+# 这些是"用户项目里跑的痕迹"，不是插件源码，绝不能提交
+.mathlab/
+.mh/
 *.aux
 *.toc
 *.out

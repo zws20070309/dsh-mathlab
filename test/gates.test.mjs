@@ -14,6 +14,7 @@ import {
   readFileSync, rmSync, statSync, writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
+import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 
@@ -24,6 +25,7 @@ import {
   specsForStep,
   discoverRuntime,
   detectTextGrepBypass,
+  findGitPerl,
   probeToolchain,
   runChecker,
   runGate,
@@ -1364,4 +1366,210 @@ test('provisionUtils：工作区不可写 → unavailable + reason，绝不 pass
   assert.match(r.statusReason ?? '', /不可写|无法投放/);
 
   chmodSync(readOnlyParent, 0o666);
+});
+
+// ── 7. Git 自带 perl 发现 + latexmk 真跑（本机实测修复） ──────────────────
+//
+// 实测事实（本机，不带参数跑）：
+//   · `perl` 不在系统 PATH；Git 自带 `C:\Program Files\Git\usr\bin\perl.exe`（5.38.2）
+//   · 缺 perl 时 `latexmk -v` **rc=1**（`MiKTeX could not find the script engine 'perl'`）
+//   · 前置该目录后 `latexmk -v` **rc=0**
+// 所以判定必须以**退出码**为准，"PATH 上有 latexmk.exe"这种检查会误判成 true。
+
+const IS_WIN = process.platform === 'win32';
+
+/** 取"干净 PATH"：绕过本进程可能被前置过的 Git 目录，只看系统真实 PATH */
+function cleanPathEnv() {
+  const machine = spawnSyncRaw('powershell', ['-NoProfile', '-Command',
+    "[Environment]::GetEnvironmentVariable('Path','Machine')"], { encoding: 'utf8' }).stdout.trim();
+  const user = spawnSyncRaw('powershell', ['-NoProfile', '-Command',
+    "[Environment]::GetEnvironmentVariable('Path','User')"], { encoding: 'utf8' }).stdout.trim();
+  const env = {};
+  for (const [k, v] of Object.entries(process.env)) if (k.toUpperCase() !== 'PATH') env[k] = v;
+  env.Path = [machine, user].filter(Boolean).join(';');
+  return env;
+}
+
+function spawnSyncRaw(cmd, args, opts) {
+  return spawnSync(cmd, args, opts);
+}
+
+test('findGitPerl：从已发现的 Git Bash 推出 usr/bin，且两种布局都认', () => {
+  if (!IS_WIN) return;
+  const rt = discoverRuntime();
+  const dir = findGitPerl(rt?.bash ?? null);
+  if (!rt?.bash) {
+    assert.equal(dir, null, '没发现 Git Bash 时必须返回 null，不许猜');
+    return;
+  }
+  assert.ok(dir, `Git Bash=${rt.bash} 却没推出 perl 目录`);
+  assert.match(dir, /Git[\\/]usr[\\/]bin$/i, `推导路径不合 Git 布局：${dir}`);
+  assert.ok(existsSync(path.join(dir, 'perl.exe')), `${dir}\\perl.exe 必须真实存在`);
+
+  // <git>\usr\bin\bash.exe 这条布局也必须解析到同一个 usr/bin
+  const usrLayout = path.join(path.dirname(path.dirname(dir)), 'usr', 'bin', 'bash.exe');
+  if (existsSync(usrLayout)) {
+    assert.equal(
+      (findGitPerl(usrLayout) ?? '').toLowerCase(),
+      dir.toLowerCase(),
+      `usr/bin 布局应解析到同一目录：${usrLayout}`,
+    );
+  }
+});
+
+test('findGitPerl：推导不出来时返回 null，绝不猜路径', () => {
+  if (!IS_WIN) return;
+  // 不存在的 Git 安装
+  assert.equal(findGitPerl('C:\\NoSuchGitInstall\\bin\\bash.exe'), null, '目录不存在必须 null');
+  // system32 的 WSL relay 不是 Git
+  assert.equal(findGitPerl('C:\\Windows\\system32\\bash.exe'), null, 'system32 bash 不该被当成 Git');
+  // 没有 bash
+  assert.equal(findGitPerl(null), null);
+});
+
+test('probeToolchain 在本机真跑：latexmk=true 且 perl=true（不是看 PATH 上有没有文件）', () => {
+  if (!IS_WIN) { console.log('[toolchain] 非 Windows，跳过本机断言'); return; }
+  const tc = probeToolchain();
+  console.log(`[toolchain] 本机实测: ${JSON.stringify(tc)}`);
+  assert.equal(tc.perl, true, `本机 Git 自带 perl 应被找到并真跑通：${JSON.stringify(tc)}`);
+  assert.equal(tc.latexmk, true, `有 perl 后 latexmk -v 应 rc=0：${JSON.stringify(tc)}`);
+  assert.equal(tc.xelatex, true, 'xelatex --version 应 rc=0');
+  assert.ok(tc.perlDir, 'perlDir 应指向 Git 的 usr/bin');
+});
+
+test('probeToolchain 只看退出码：同样在 PATH 上有 latexmk.exe，缺 perl 时必须是 false', () => {
+  if (!IS_WIN) return;
+  // 反证：clean PATH 下 latexmk.exe 仍在（where 找得到），但缺 perl ⇒ 真跑 rc=1
+  const env = cleanPathEnv();
+  const where = spawnSyncRaw('where', ['latexmk'], { encoding: 'utf8', windowsHide: true, env });
+  if (where.status !== 0) {
+    console.log('[toolchain] 本机 PATH 上没有 latexmk.exe，跳过该反证');
+    return;
+  }
+  // 排除该 env 里恰好带 perl 的机器
+  const perl = spawnSyncRaw('perl', ['-v'], { encoding: 'utf8', windowsHide: true, env });
+  if (!perl.error && perl.status === 0) {
+    console.log('[toolchain] 本机系统 PATH 自带 perl，反证不成立，跳过');
+    return;
+  }
+  const raw = spawnSyncRaw('latexmk', ['-v'], { encoding: 'utf8', windowsHide: true, timeout: 8000, env });
+  const rawAll = `${raw.stdout ?? ''}${raw.stderr ?? ''}`;
+  console.log(`[toolchain] clean PATH 下 latexmk -v: rc=${raw.status} out=${JSON.stringify(rawAll.slice(0, 120))}`);
+  assert.ok(where.status === 0, 'latexmk.exe 确实在 PATH 上（文件存在）');
+  // 缺 perl 时 MiKTeX 的报错落在 stderr，stdout 为空 —— 又一次说明"看输出/看文件"都不如看退出码
+  assert.match(rawAll, /perl/i, `缺 perl 时应报 script engine 错误：${JSON.stringify(rawAll.slice(0, 200))}`);
+  assert.equal(raw.status, 1, '缺 perl 时 latexmk 的退出码是 1 —— 只看"文件存在"就会误判 true');
+
+  // 同一个 mark：probeToolchain 用这个 env 时必须报 false，而不是 true
+  const tc = probeToolchain({
+    runtime: { bash: null, python: null, platform: 'win32', rejected: [] },
+    env,
+  });
+  assert.equal(tc.perl, false);
+  assert.equal(tc.latexmk, false, '缺 perl ⇒ latexmk 必须 false（真跑退出码决定）');
+});
+
+test('probeToolchain：环境没有 perl 时返回 perl=false/latexmk=false，且不抛异常', () => {
+  if (!IS_WIN) return;
+  // 注入"这台机器没有 Git Bash"⇒ 推不出 perl 目录 ⇒ 用干净 PATH（系统 PATH 无 perl）
+  let tc;
+  assert.doesNotThrow(() => {
+    tc = probeToolchain({
+      runtime: { bash: null, python: null, platform: 'win32', rejected: [] },
+      env: cleanPathEnv(),
+    });
+  }, '缺 perl 是正常环境，绝不能抛异常');
+  console.log(`[toolchain] 模拟无 perl: ${JSON.stringify(tc)}`);
+  assert.equal(tc.perl, false, '没有 perl 时必须 false');
+  assert.equal(tc.latexmk, false, '没有 perl ⇒ latexmk 跑不通，必须 false');
+  assert.equal(tc.perlDir, null, '推不出目录时 perlDir 必须是 null');
+});
+
+test('probeToolchain 只动子进程 env：探测后父进程 PATH 不被前置', () => {
+  if (!IS_WIN) return;
+  const before = process.env.Path ?? process.env.PATH ?? '';
+  const pr = probeToolchain();
+  const after = process.env.Path ?? process.env.PATH ?? '';
+  if (pr.perlDir) {
+    const has = (s) => s.split(';').some((p) => p.replace(/[\\/]+$/, '').toLowerCase() === pr.perlDir.toLowerCase());
+    assert.equal(has(after), has(before), '⛔ 不许改父进程环境：PATH 是否含 perlDir 前后必须一致');
+  }
+  assert.equal(after, before, '父进程 PATH 必须原样不动');
+});
+
+test('编译类 checker 的子进程 env 前置 perl 目录；非编译类不动（避免换掉 Windows 工具）', async () => {
+  if (!IS_WIN) return;
+  const perlDir = findGitPerl(discoverRuntime()?.bash ?? null);
+  if (!perlDir) { console.log('[env] 本机推不出 perl 目录，跳过'); return; }
+
+  const pathOf = (env) => {
+    const key = Object.keys(env ?? {}).find((k) => k.toUpperCase() === 'PATH');
+    return key ? env[key] : null;
+  };
+  const grab = async (name) => {
+    let req = null;
+    await runChecker(name, REPO_AS_WORKSPACE, {
+      runner: async (r) => { req = r; return { code: 0, timedOut: false, stdout: '', stderr: '' }; },
+      provisionUtils: false,
+    });
+    return req;
+  };
+
+  // 编译类：paper 目录不存在也照样能走到 runner（args 是固定的 ['paper']）
+  const compileReq = await grab('compile_check.sh');
+  assert.ok(compileReq, 'compile_check.sh 应走到 runner');
+  const cPath = pathOf(compileReq.env) ?? '';
+  assert.equal(cPath.split(';')[0], perlDir, `编译类 checker 的 PATH 必须前置 ${perlDir}：${cPath.split(';')[0]}`);
+
+  // 非编译类：不能被前置 Git usr/bin（那会换掉 grep/find/sed 等 Windows 工具）
+  const writingReq = await grab('writing_check.sh');
+  if (writingReq) {
+    const wPath = pathOf(writingReq.env) ?? '';
+    assert.ok(
+      !wPath.toLowerCase().includes(perlDir.toLowerCase()),
+      `非编译类 checker 不该带 Git usr/bin：${wPath.split(';')[0]}`,
+    );
+  }
+});
+
+test('latexmk 真编译：最小文档在隔离临时目录产出 PDF 且 rc=0', async (t) => {
+  if (!IS_WIN) { t.skip('本用例针对 Windows/MiKTeX 路线'); return; }
+  const tc = probeToolchain();
+  if (!tc.latexmk || !tc.perlDir) { t.skip(`本机 latexmk 不可用：${JSON.stringify(tc)}`); return; }
+
+  const dir = mkdtempSync(path.join(tmpdir(), 'mh-latexmk-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+
+  writeFileSync(path.join(dir, 'main.tex'),
+    '\\documentclass{article}\n\\begin{document}\nHello\n\\end{document}\n', 'utf8');
+
+  const { spawnSync } = await import('node:child_process');
+  // 子进程 env 前置 perl 目录 —— 与 gates 编译类 checker 用的是同一套做法
+  const env = {};
+  for (const [k, v] of Object.entries(process.env)) if (k.toUpperCase() !== 'PATH') env[k] = v;
+  env.Path = `${tc.perlDir};${process.env.Path ?? process.env.PATH ?? ''}`;
+
+  const r = spawnSync('latexmk', ['-pdf', '-interaction=nonstopmode', '-halt-on-error', 'main.tex'], {
+    cwd: dir, encoding: 'utf8', windowsHide: true, timeout: 180_000, env,
+  });
+  console.log(`[latexmk] rc=${r.status} stdout_head=${JSON.stringify((r.stdout ?? '').slice(0, 100))}`);
+
+  const pdf = path.join(dir, 'main.pdf');
+  assert.equal(r.status, 0, `latexmk 必须 rc=0，实际 ${r.status}；stderr=${(r.stderr ?? '').slice(0, 300)}`);
+  assert.ok(existsSync(pdf), `必须产出 ${pdf}`);
+  assert.ok(statSync(pdf).size > 0, 'PDF 不能是空文件');
+
+  // 页数：用 PDF 里的 /Count 或 pdfinfo 真读一遍
+  const pi = spawnSync('pdfinfo', ['main.pdf'], { cwd: dir, encoding: 'utf8', windowsHide: true, timeout: 30_000, env });
+  if (pi.status === 0) {
+    const m = /^Pages:\s+(\d+)/m.exec(pi.stdout ?? '');
+    console.log(`[latexmk] pdfinfo Pages = ${m ? m[1] : '?'}`);
+    assert.equal(m?.[1], '1', '最小 Hello 文档应是 1 页');
+  } else {
+    // 没有 pdfinfo：直接从 PDF 头部的对象里数 /Type /Page（够用且不装依赖）
+    const buf = readFileSync(pdf).toString('latin1');
+    const pages = (buf.match(/\/Type\s*\/Page[^s]/g) ?? []).length;
+    console.log(`[latexmk] PDF /Type /Page count = ${pages}`);
+    assert.equal(pages, 1, '最小 Hello 文档应是 1 页');
+  }
 });
