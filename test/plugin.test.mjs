@@ -403,6 +403,33 @@ test('工作台是会话内 tab（conversation.view），且只在 mathlab 预�
   assert.ok(id.length > 0, 'PANEL_ID 不能为空');
 });
 
+test('预设隔离：非 mathlab 会话不显示 tab（三态处理，不误伤）', () => {
+  const client = read('lib/client.js');
+  const host = read('lib/index.js');
+
+  // ── host 半：必须提供 Remote 服务回答"这个会话是不是 mathlab" ──────────────
+  // 浏览器半的 8 个 domain 里没有 preset 信息，只能问宿主。
+  assert.match(host, /class MathlabService/u, 'host 应有 MathlabService');
+  assert.match(host, /ctx\.on\(\s*['"]session\/event['"]/u, 'host 应订阅 session/event');
+  assert.match(host, /agent-preset\/selected/u, 'host 应只关心 agent-preset/selected 事件');
+  assert.match(host, /ctx\.provide\(SERVICE_KEY/u, 'host 应用 ctx.provide 注册服务');
+  assert.match(host, /REMOTE_METHODS/u, 'host 应声明 Remote 方法标记（Gateway 靠它发现）');
+  // 方法名不能带默认值/解构（Gateway 从源码解析参数名）
+  assert.match(host, /presetOf\(sessionId\)\s*\{/u, 'presetOf 的参数名必须是 sessionId');
+  assert.match(host, /isMathlab\(sessionId\)\s*\{/u, 'isMathlab 的参数名必须是 sessionId');
+
+  // ── client 半：拿不到 preset 时不能把 tab 藏掉 ────────────────────────────
+  assert.match(client, /function presetServiceOf\(ctx\)/u, 'client 应有 presetServiceOf');
+  assert.match(client, /function isMathlabSession\(ctx, sessionId\)/u, 'client 应有 isMathlabSession');
+  assert.match(client, /remote\.dshMathlab|dshMathlab/u, 'client 应访问 remote.dshMathlab');
+
+  // 三态：false 才隐藏；undefined（问不到）要保守显示
+  assert.match(client, /mathlabSession === false[\s\S]{0,120}return null/u,
+    '只有"明确不是 mathlab"才允许 return null 隐藏 tab');
+  assert.match(client, /undefined[\s\S]{0,80}保守/u,
+    '问不到 preset 时应写清"走保守显示"，不能静默隐藏');
+});
+
 test('client.js 的每个槽位注册都包在 safeSlot 里（单点失败不炸整个 bundle）', () => {
   const src = read('lib/client.js');
   const registers = src.match(/slots\.register\(/gu) ?? [];
