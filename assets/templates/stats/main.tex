@@ -1,4 +1,4 @@
-﻿\documentclass[UTF8,a4paper,zihao=-4,AutoFakeBold]{ctexart}
+\documentclass[UTF8,a4paper,zihao=-4,AutoFakeBold]{ctexart}
 % ABSTRACT_PROFILE=stats
 % ============================================================================
 % 全国大学生统计建模大赛论文模板（依据 2026 年第十二届大赛参赛须知）
@@ -29,9 +29,25 @@
 \setlength{\parskip}{0pt}
 \usepackage{fontspec}
 \usepackage{xeCJK}
-\setCJKfamilyfont{fsgb}{fsGB2312.ttf}
+% ── 方正中文字体：可选，缺失时用开源替代（不再硬依赖商业字体）────────────────
+% fsGB2312 / fzxbsongti 是方正商业字体，本仓库不分发。这里改成**条件加载**：
+%   1) 若本机装了该字体（按文件名找得到）→ 用它，排版效果与官方模板一致；
+%   2) 否则退回 TeX 发行版自带的 Fandol 系列（开源，随 MiKTeX/TeX Live 分发）。
+% 效果：装了方正字体的人和没装的人都能编译通过，不会因为缺商业字体直接失败。
+% 需要完全还原官方版式时，把字体装到系统或用 xelatex -output-directory 旁放字体文件即可。
+\IfFontExistsTF{fsGB2312.ttf}{
+  \setCJKfamilyfont{fsgb}{fsGB2312.ttf}
+}{%
+  \setCJKfamilyfont{fsgb}{FandolSong-Regular.otf}%
+  \PackageWarning{stats-template}{未找到 fsGB2312.ttf，改用 FandolSong（开源替代）}%
+}
 \newcommand{\fsgb}{\CJKfamily{fsgb}}
-\setCJKfamilyfont{fzxbsong}{fzxbsongti.TTF}
+\IfFontExistsTF{fzxbsongti.TTF}{
+  \setCJKfamilyfont{fzxbsong}{fzxbsongti.TTF}
+}{%
+  \setCJKfamilyfont{fzxbsong}{FandolSong-Bold.otf}%
+  \PackageWarning{stats-template}{未找到 fzxbsongti.TTF，改用 FandolSong-Bold（开源替代）}%
+}
 \newcommand{\fzxbsong}{\CJKfamily{fzxbsong}}
 % ⛔ 固定中文引号字体：防加粗段引号跟随 \textbf→黑体、开引号字形像后引号。
 %   正文用 \songti(宋体系)，引号锁 SimSun 与正文一致；加粗/西文环境字形都开闭分明。
@@ -84,7 +100,17 @@
 \titlespacing{\subsubsection}{2em}{0pt}{0pt}
 % 第四级标题 ①②③（宋体小四）：\ssection{标题}
 % 带圈数字按中文字符排（用宋体字形），否则会落到西文字体里缺字。
-\xeCJKsetcharclass{"2460}{"2473}{1}
+%
+% ⛔ 兼容性修复：旧写法 \xeCJKsetcharclass 在新版 xeCJK（≥2022）已弃用，
+%    会以 "Package xeCJK Error: \xeCJKsetcharclass is deprecated" 直接中断编译。
+%    这里按 xeCJK 的升级指引改用 \xeCJKDeclareCharClass；同时保留对旧版 xeCJK
+%    的兼容（老版本没有该命令时退回旧写法），保证新老 TeX 发行版都能编译。
+%    语义不变：把 U+2460..U+2473（①..⑳）声明为中文字符类。
+\ifdefined\xeCJKDeclareCharClass
+  \xeCJKDeclareCharClass{CJK}{"2460 -> "2473}
+\else
+  \xeCJKsetcharclass{"2460}{"2473}{1}
+\fi
 \newcounter{ssection}[subsubsection]
 \renewcommand{\thessection}{{\songti\symbol{\numexpr"245F+\value{ssection}\relax}}}
 \newcommand{\ssection}[1]{%

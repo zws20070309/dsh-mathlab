@@ -56,9 +56,51 @@ cd assets/templates/cumcm && xelatex -interaction=nonstopmode main.tex
 1. **16 个模板目录都不含 `sections/` 章节骨架。** 每个 `main.tex` 都有 9~10 条
    `\input{sections/…}`，磁盘上 0 个 `sections/` 目录（`Get-ChildItem -Recurse -Directory -Filter sections` 计数为 0）。
    直接 `xelatex main.tex` 会因找不到章节文件而失败。模板是**版式**资产，章节骨架要由上层技能生成。
+   > 已由 `tools-src/scaffold-sections.mjs` 补齐（详见该脚本与 `assets/templates/README.md`）。
 2. `shuweibei/` 引用了不存在的图片与代码：`main.tex:184` `gonghao`、`:461` `fig1.pdf`、
    `:492` `fig4.pdf`、`:631` `./code/mcmthesis-matlab1.m`、`:636` `./code/mcmthesis-sudoku.cpp`。
 3. `huawei/gmcmthesis.cls:289` 引用的 `KaiTi_GB2312` 在简体 Windows 上才有；
    `C:/bootfont.bin` 存在与否决定走哪一支（`:287` 的 `\IfFileExists`）。
-4. `stats/main.tex:32` `:34` 用 `fsGB2312.ttf` / `fzxbsongti.TTF` 是**商业字体**；
-   随包发布的是提取到的副本，许可未核实 —— 对外分发前需要确认授权。
+   **实测本机 `C:\bootfont.bin` 不存在，故该分支不会执行**；同层还有 macOS 专用的
+   `Baoli SC`/`Heiti SC`/`Songti SC`/`Kaiti SC`/`Menlo`，在 Windows 上同样不会被用到 ——
+   那是模板**有意的分平台设计**，不是缺陷。
+4. `stats/main.tex` 原先硬编码 `fsGB2312.ttf` / `fzxbsongti.TTF`（方正**商业字体**），
+   缺文件则整个模板编译失败。**已改为条件加载**：
+   `\IfFontExistsTF` 找得到就用方正原字体，找不到退回 TeX 发行版自带的
+   `FandolSong-Regular.otf` / `FandolSong-Bold.otf`（开源，随 MiKTeX/TeX Live 分发），
+   并打印 `PackageWarning` 说明降级。装了方正字体的人版式与官方一致，没装的人也能编译。
+   **本仓库仍不分发这两个商业字体文件。**
+
+## 五、字体体检工具（`tools-src/font_doctor.py`）
+
+不用猜缺什么——直接跑体检：
+
+```bash
+python tools-src/font_doctor.py            # 人读报告
+python tools-src/font_doctor.py --json     # 机器可读
+python tools-src/font_doctor.py --template cumcm
+```
+
+它做三件事：
+
+1. **扫描**每个模板 `.cls`/`.tex`/`.sty` 里所有字体声明（`\setCJKmainfont` /
+   `\setCJKfamilyfont` / `\setmainfont` / `\fontspec` 等），共识别 40+ 处引用。
+2. **在两级来源里查**：系统字体目录（`C:\Windows\Fonts` 等）+ TeX 发行版
+   （用 `kpsewhich` 查 `texgyre*.otf` / `Fandol*.otf`，这是 TeX Gyre 与 Fandol 的正确位置）。
+3. **标注上下文**：给每个字体标出它处在什么条件里（`[仅 macOS]` / `[else 分支]` /
+   `[IfFileExists 条件分支内]`）。这样你能判断「这个缺失是否真的会影响我当前平台」，
+   而不是被一堆 macOS 字体吓到。
+
+退出码：`0` 全部找得到；`2` 有缺失但给了补救指引；`3` 环境问题（模板目录不存在等）。
+
+### 为什么不把字体打进仓库
+
+- **许可**：`SimSun`/`SimHei`/`KaiTi`/`Times New Roman`/`Courier New` 是 Microsoft 随
+  Windows 分发的商业字体；`fsGB2312`/`fzxbsongti` 是方正商业字体。把它们复制进一个
+  MIT 仓库再分发，等于替字体厂商做授权决定——仓库无权这么做。
+- **体积**：仅 11 个大字体就 138 MiB，克隆仓库会变成下载字体包。
+- **无效**：模板绝大多数是**按字体名**引用（`\setCJKmainfont{SimSun}`），系统装了就用
+  系统那份；把同名字体塞进仓库反而可能遮蔽用户已装的版本。
+
+正确做法就是本节的体检工具 + 条件加载：**能编译的保证能编译，缺的自备，不分发别人的字体。**
+
