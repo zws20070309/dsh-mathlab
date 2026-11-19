@@ -368,7 +368,8 @@ test('lib/client.js 是 __ModuleLoader__.load 形态且导出 apply / inject', (
   assert.match(src, /id:\s*'@zws\/dsh-mathlab'/u, 'bundle id 必须与包名一致');
   assert.match(src, /factory:\s*\(require\)\s*=>/u, '必须是 factory: (require) => 形态');
   assert.match(src, /exports\.apply = apply/u, '必须导出 apply');
-  assert.match(src, /exports\.inject = \['slots', 'locale'\]/u, 'inject 必须是 [slots, locale]');
+  assert.match(src, /exports\.inject = \['slots', 'locale', 'sessions'\]/u,
+    'inject 必须是 [slots, locale, sessions]（sessions 用来读会话预设）');
   assert.match(src, /return module\.exports/u, 'factory 必须返回 module.exports');
 
   // ES module 语法在经典 <script> 里是 SyntaxError → 整条 bundle 注册失败
@@ -403,31 +404,34 @@ test('工作台是会话内 tab（conversation.view），且只在 mathlab 预�
   assert.ok(id.length > 0, 'PANEL_ID 不能为空');
 });
 
-test('预设隔离：非 mathlab 会话不显示 tab（三态处理，不误伤）', () => {
+test('预设隔离：tab 在注册层隔离（不是组件内 return null）', () => {
   const client = read('lib/client.js');
   const host = read('lib/index.js');
 
-  // ── host 半：必须提供 Remote 服务回答"这个会话是不是 mathlab" ──────────────
-  // 浏览器半的 8 个 domain 里没有 preset 信息，只能问宿主。
-  assert.match(host, /class MathlabService/u, 'host 应有 MathlabService');
-  assert.match(host, /ctx\.on\(\s*['"]session\/event['"]/u, 'host 应订阅 session/event');
-  assert.match(host, /agent-preset\/selected/u, 'host 应只关心 agent-preset/selected 事件');
-  assert.match(host, /ctx\.provide\(SERVICE_KEY/u, 'host 应用 ctx.provide 注册服务');
-  assert.match(host, /REMOTE_METHODS/u, 'host 应声明 Remote 方法标记（Gateway 靠它发现）');
-  // 方法名不能带默认值/解构（Gateway 从源码解析参数名）
-  assert.match(host, /presetOf\(sessionId\)\s*\{/u, 'presetOf 的参数名必须是 sessionId');
-  assert.match(host, /isMathlab\(sessionId\)\s*\{/u, 'isMathlab 的参数名必须是 sessionId');
+  // ── host 半：不再回答预设 ────────────────────────────────────────────────
+  // `composedPreset(ctx)` 返回的是**实例**归属（本插件被 mathlab 加载 ⇒ 恒为 mathlab），
+  // 拿它当会话级答案会让 ptc / nature 会话也长出 tab。行为测试见 preset-isolation.test.mjs。
+  assert.equal(/class MathlabService/u.test(host), false, 'host 不应再有 MathlabService');
+  assert.equal(/ctx\.provide\(/u.test(host), false, 'host 不应注册远程服务');
+  assert.match(host, /export function apply\(ctx\)/u, 'apply 必须保留（cordis 要求）');
 
-  // ── client 半：拿不到 preset 时不能把 tab 藏掉 ────────────────────────────
-  assert.match(client, /function presetServiceOf\(ctx\)/u, 'client 应有 presetServiceOf');
-  assert.match(client, /function isMathlabSession\(ctx, sessionId\)/u, 'client 应有 isMathlabSession');
-  assert.match(client, /remote\.dshMathlab|dshMathlab/u, 'client 应访问 remote.dshMathlab');
+  // ── client 半：判定源 = 会话 projection ──────────────────────────────────
+  assert.match(client, /projectionValues\?\.agentPreset/u,
+    '必须读会话 projection 的 agentPreset（官方 AgentPresetLabel.tsx:45-48 同款）');
+  assert.match(client, /function activePreset\(sessions\)/u, '应有 activePreset 助手');
 
-  // 三态：false 才隐藏；undefined（问不到）要保守显示
-  assert.match(client, /mathlabSession === false[\s\S]{0,120}return null/u,
-    '只有"明确不是 mathlab"才允许 return null 隐藏 tab');
-  assert.match(client, /undefined[\s\S]{0,80}保守/u,
-    '问不到 preset 时应写清"走保守显示"，不能静默隐藏');
+  // ── 隔离方式 = 动态 register / dispose ──────────────────────────────────
+  assert.match(client, /disposePanel/u, '应持有 occupant disposer');
+  assert.match(client, /list\.subscribe\(sync\)/u, '应订阅 sessions.list 感知会话切换');
+
+  // ── 绝不能退回组件内 return null（按钮藏不掉，真实事故）────────────────
+  assert.equal(/mathlabSession === false/u.test(client), false,
+    '组件 return null 只清空内容，tab 按钮仍在');
+  assert.equal(/isMathlabSession/u.test(client), false, '不应再有宿主半探测函数');
+
+  // ── 服务依赖：读预设必须靠 sessions ─────────────────────────────────────
+  assert.match(client, /exports\.inject = \['slots', 'locale', 'sessions'\]/u,
+    'client inject 必须含 sessions');
 });
 
 test('client.js 的每个槽位注册都包在 safeSlot 里（单点失败不炸整个 bundle）', () => {

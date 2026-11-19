@@ -8,7 +8,9 @@
 |---|---|---|
 | **agent 预设** `mathlab` | `presets/mathlab.patch.yml` | 会话里切换「数学建模」预设，七步作业说明按需加载 |
 | **宿主半** | `lib/gates.js` / `lib/review.js` | 按步跑 48 个质检脚本、两阶段模拟评审（都是本地脚本，零联网零密钥） |
-| **浏览器半** | `lib/client.js` | 侧栏「数学建模」工作台：七步进度 + 每步质检灯 + 评审状态 |
+| **浏览器半** | `lib/client.js` | 会话内 tab「数学建模」（与「对话 / 轨迹 / 统计」并排）：七步进度 + 每步质检灯 + 评审状态 |
+
+**tab 只在使用「数学建模」预设的会话里存在**——别的预设（PTC / nature / dispatch-mode 等）连按钮都不会出现。判定依据是会话级的 `session.projectionValues.agentPreset`（DSH 官方的 Session projection，官方 preset 标签也是读它），不是「插件属于哪个预设」。实现上是在 `apply()` 里动态 `register` / `dispose` 这个 occupant：DSH 的 tab 按钮由注册表独立生成，组件内 `return null` 只能清空内容、藏不掉按钮。
 
 ---
 
