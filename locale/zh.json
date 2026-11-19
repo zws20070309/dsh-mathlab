@@ -47,5 +47,10 @@
   "error.remote": "浏览器端读不到工作区文件服务（remote.workspaceFiles 未就绪），无法读取 `.mathlab/`。",
   "error.read": "读取 `.mathlab/` 失败：{message}",
   "source.state": "状态来源",
-  "truncated": "记录超过读取上限，只显示前一部分"
+  "truncated": "记录超过读取上限，只显示前一部分",
+  "absent.title": "这个工作区还没有接入数学建模工作台。",
+  "absent.hint": "接入后这里会显示七步进度、每步质检灯与模拟评审状态。接入只需要一次，之后一直有效。",
+  "absent.step1": "第 0 步「需求确认」：先跑 `python tools/doctor_check.py .` 体检环境（缺 xelatex 会直接告诉你）。",
+  "absent.step2": "让 Agent 用 ask_user_question 问清六项（竞赛/语言/流程图引擎/页数/已有产物/是否审稿），写入 `.mathlab/BRIEF.json`。",
+  "absent.step3": "跑一次闸（或让 Agent 执行 `g.writePluginMarker(\".\")`）生成 `.mathlab/PLUGIN.json`，本面板即开始显示真实进度。"
 }

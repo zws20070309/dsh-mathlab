@@ -392,8 +392,14 @@ test('工作台是会话内 tab（conversation.view），且只在 mathlab 预�
   assert.equal(/name:\s*'main',/u.test(src), false, '不应再注册 main 槽（已迁到会话内 tab）');
 
   // 只在 mathlab 预设可见：以 `.mathlab/PLUGIN.json` 为门禁
-  assert.equal(src.includes('.mathlab/PLUGIN.json'), true, '应以 .mathlab/PLUGIN.json 作为显示门禁');
-  assert.match(src, /phase === 'absent'[\s\S]{0,160}return null/u, 'absent 时应返回 null（不渲染任何内容）');
+  assert.equal(src.includes('.mathlab/PLUGIN.json'), true, '应以 .mathlab/PLUGIN.json 作为检测信号');
+  // ⛔ absent 分支**绝对不许 return null**：那会让 tab 变成整页空白
+  //    （真实事故：第一次上线就是这么干的，用户看到一片空白以为插件坏了）。
+  //    必须是"引导页"——告诉用户怎么接入。
+  assert.equal(/phase === 'absent'[\s\S]{0,200}return null/u.test(src), false,
+    'absent 时不许 return null（会显示成空白页），必须渲染引导内容');
+  assert.match(src, /phase === 'absent'[\s\S]{0,200}absent\.title/u,
+    'absent 分支应渲染 absent.title 引导文案');
   assert.ok(id.length > 0, 'PANEL_ID 不能为空');
 });
 

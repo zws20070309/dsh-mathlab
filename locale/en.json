@@ -47,5 +47,10 @@
   "error.remote": "The browser half cannot reach the workspace file service (remote.workspaceFiles not ready), so `.mathlab/` cannot be read.",
   "error.read": "Reading `.mathlab/` failed: {message}",
   "source.state": "State source",
-  "truncated": "Record exceeded the read cap; only the first part is shown"
+  "truncated": "Record exceeded the read cap; only the first part is shown",
+  "absent.title": "This workspace is not wired to the math-modeling workbench yet.",
+  "absent.hint": "Once wired, this panel shows seven-step progress, per-step gate lights, and simulated-review status. Wiring is one-time.",
+  "absent.step1": "Step 0 (intake): run `python tools/doctor_check.py .` first — it reports a missing xelatex immediately.",
+  "absent.step2": "Have the agent ask the six intake questions (competition / language / flowchart engine / page cap / existing artifacts / review), then write `.mathlab/BRIEF.json`.",
+  "absent.step3": "Run one gate (or have the agent call `g.writePluginMarker(\".\")`) to create `.mathlab/PLUGIN.json`; this panel then shows real progress."
 }
