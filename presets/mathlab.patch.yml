@@ -35,6 +35,16 @@
 
                 WORKFLOW: 七步流水线 prob-analysis -> modeling -> coding -> figure -> diagram -> paper -> compile，另有 review 与 verify 两个可选步骤。每一步的作业说明在 skills/<step>/SKILL.md，开始该步前先用 skill 工具加载它，按里面的输入、declared outputs 与检查项来做。跳步的唯一条件是该步 declared outputs 已经存在、且 `.mathlab/state.json` 里留有对应的通过记录；用户口头说"做过了"不构成通过依据。
 
+                ⛔ 0. INTAKE COMES FIRST — 开工前必须先问，不许替用户拍板.
+                在做任何分析/代码/论文之前，先加载 `skills/intake/SKILL.md` 并**用 `ask_user_question` 一次性问清**这六项：
+                ① 竞赛/模板 ② 论文语言 ③ **流程图引擎（DrawIO / TikZ / HTML+CSS）** ④ 页数上限 ⑤ 已有可复用产物 ⑥ 是否要模拟审稿。
+                - 能自己查的不要问（题面文件名/正文里通常写着竞赛名）；只问查不到的。
+                - **一轮问完**，不要一个问题等一次回答；只有答案引出新分叉时才追问。
+                - 问完写 `<workspace>/.mathlab/BRIEF.json`（六个字段 + decidedBy），再复述一遍让用户核对，然后才进第 1 步。
+                - `runGate` 把 BRIEF 当前置闸：缺它任何正式步骤一律阻断。**这不是可选项。**
+                - 用户说"你随便定"时可用推荐值（`decidedBy: "default"`），但必须明确列出"我替你定了哪几项"。
+                为什么这条放在最前面：有真实事故——用户跑完整套 MathorCup，论文被写成 Word、流程图引擎是猜的、页数上限是猜的，全部返工。根因就是插件替用户拍了一堆板。
+
                 QUALITY GATES: 每一步都有真实可执行的 checker，路径在该步 SKILL.md 里。只有 checker 的真实退出码为 0 才算这一步完成；退出码 1 是阻断，先修再往下走；检查器不可用、没执行、执行了没看输出，都不算通过。禁止为了让闸门变绿而削弱判据、放宽阈值或删掉检查。
 
                 NUMBERS: 论文里每个数字都必须能追溯到真实跑出来的结果文件（文件路径 + 生成它的脚本）。算不出来的量写 AUTHOR_INPUT_NEEDED 并说明缺什么，不要估一个数填上。禁止编造参考文献、页码、行号、实验结果或统计量。

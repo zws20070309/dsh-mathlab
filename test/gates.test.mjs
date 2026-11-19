@@ -43,6 +43,17 @@ const EMPTY_WS = path.join(FIXTURES, 'empty-workspace');
 /** 假工作区：脚本来自插件 tools/，workspace 只提供产物 */
 const REPO_AS_WORKSPACE = REPO;
 
+/**
+ * 用插件仓库本身当 workspace 时的选项。
+ *
+ * 仓库不是"一个已开工的建模项目"，它没有 `.mathlab/BRIEF.json`；
+ * 而 runGate 现在把需求确认当前置闸（缺 BRIEF 一律阻断）。
+ * 这些用例测的是**检查器本身**（参数拼装、串行、mutating 跳过），不是 intake 流程，
+ * 所以显式声明 checkIntake:false —— 这是测试意图，不是绕过闸。
+ * 真正验 intake 的地方在下面的 "intake 前置闸" 用例。
+ */
+const REPO_WS_OPTS = { checkIntake: false };
+
 // 真实子进程测试的前置条件（不满足就 skip 且说明原因，绝不假装通过）
 const FIGURE_CHECK = path.join(TOOLS, 'figure_check.sh');
 const FIGURE_BUDGET = path.join(TOOLS, 'figure_text_budget.py');
@@ -83,6 +94,9 @@ function copyFixture(src) {
     }
   };
   walk(src, dst);
+  // 夹具目录代表"一个已开工的项目"，所以它应当已经有需求确认记录；
+  // 前置闸（BRIEF）对它是满足的，测的是检查器本身而不是 intake。
+  writeBrief(dst);
   return dst;
 }
 
@@ -390,6 +404,7 @@ test('runGate：「不适用型」skip 不阻断 pass；fail 必阻断', async (
 
 test('runGate：会写盘的脚本默认跳过，includeMutating 才跑', async () => {
   const skipped = await runGate('paper', REPO_AS_WORKSPACE, {
+    ...REPO_WS_OPTS,
     provisionUtils: false,
     only: ['table_slim.py'],
     runner: fakeRunner({ code: 0 }),
@@ -398,6 +413,7 @@ test('runGate：会写盘的脚本默认跳过，includeMutating 才跑', async 
   assert.deepEqual(skipped.summary.mutatingSkipped, ['table_slim.py']);
 
   const ran = await runGate('paper', REPO_AS_WORKSPACE, {
+    ...REPO_WS_OPTS,
     provisionUtils: false,
     only: ['table_slim.py'],
     includeMutating: true,
@@ -408,6 +424,7 @@ test('runGate：会写盘的脚本默认跳过，includeMutating 才跑', async 
 
 test('runGate：blockingOnly 过滤、未知步骤抛错', async () => {
   const g = await runGate('figure', REPO_AS_WORKSPACE, {
+    ...REPO_WS_OPTS,
     provisionUtils: false,
     blockingOnly: true,
     runner: fakeRunner({ code: 0 }),
@@ -429,6 +446,7 @@ test('runGate 串行执行（不并发），每条独立子进程', async () => 
     return { code: 0, timedOut: false, stdout: '', stderr: '' };
   };
   const g = await runGate('figure', REPO_AS_WORKSPACE, {
+    ...REPO_WS_OPTS,
     provisionUtils: false,
     only: ['figure_check.sh', 'figure_text_budget.py', 'figure_manifest.py'],
     runner,
@@ -1164,7 +1182,9 @@ test('writeState:false ⇒ 不产生 .mathlab/state.json', async () => {
 });
 
 test('工作区不可写 ⇒ 返回 stateWriteError，不抛异常、不影响检查结论', async () => {
-  const ws = emptyWorkspace();
+  // ⛔ 这里要用**不建 .mathlab/** 的工作区：本用例接下来会把 `.mathlab` 写成一个文件
+  //    来模拟"目录建不出来"。用 emptyWorkspace() 的话 .mathlab 已经是目录，writeFileSync 会 EISDIR。
+  const ws = emptyWorkspaceNoBrief();
   try {
     // 用同名文件挡住 .mathlab/ 目录创建 ⇒ 写入必然失败
     writeFileSync(path.join(ws, '.mathlab'), 'not a directory', 'utf8');
@@ -1173,6 +1193,9 @@ test('工作区不可写 ⇒ 返回 stateWriteError，不抛异常、不影响�
 
     const r = await runGate('figure', ws, {
       only: ['figure_check.sh'], provisionUtils: false, runner: noopRunner(), timeoutMs: 120_000,
+      // 本用例故意把 .mathlab 变成文件来模拟"写不进去"，此时 BRIEF 也不可能读到；
+      // 它测的是 state 写入失败的处理，不是 intake 前置闸 ⇒ 关掉 intake 检查。
+      checkIntake: false,
     });
     assert.equal(r.stateWritten, false);
     assert.ok(r.stateWriteError, '必须给出 stateWriteError，不能静默吞');
@@ -1244,11 +1267,50 @@ test('坏 JSON 不崩：已有 state.json 无法解析时仍能写入本步', as
   }
 });
 
+// 七步正式流水线（intake 是第 0 步/前置闸，没有检查器，单独测）
 const ALL_STEPS = ['prob-analysis', 'modeling', 'coding', 'figure', 'diagram', 'paper', 'compile'];
+const ALL_STEPS_WITH_INTAKE = ['intake', ...ALL_STEPS];
 
-/** 造一个临时空工作区 */
+/**
+ * 写一份完整的 .mathlab/BRIEF.json。
+ *
+ * 为什么测试也要写：`runGate` 现在把「开工前需求确认」当**前置闸**——
+ * 缺 BRIEF.json 时任何正式步骤一律阻断（这是修真实事故：用户跑完整套题，
+ * 论文被写成 Word、流程图引擎是猜的）。所以测试要显式声明"需求已确认"，
+ * 而不是绕过这道闸。
+ *
+ * @param {string} ws 工作区
+ * @param {object} [overrides] 想改的字段（例如只留一半字段来测缺失）
+ */
+function writeBrief(ws, overrides = {}) {
+  const brief = {
+    competition: 'cumcm',
+    paperLanguage: 'zh',
+    flowchartEngine: 'drawio',
+    maxPages: 30,
+    existingArtifacts: [],
+    simulatedReview: true,
+    decidedBy: 'user',
+    decidedAt: new Date().toISOString(),
+    notes: 'test fixture',
+    ...overrides,
+  };
+  const dir = path.join(ws, '.mathlab');
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(path.join(dir, 'BRIEF.json'), JSON.stringify(brief, null, 2));
+  return brief;
+}
+
+/** 造一个临时空工作区（带 BRIEF，满足前置闸） */
 function emptyWorkspace() {
-  return mkdtempSync(path.join(tmpdir(), 'gates-empty-'));
+  const ws = mkdtempSync(path.join(tmpdir(), 'gates-empty-'));
+  writeBrief(ws);
+  return ws;
+}
+
+/** 造一个临时空工作区，但**故意不写 BRIEF** —— 用来验前置闸真的会拦 */
+function emptyWorkspaceNoBrief() {
+  return mkdtempSync(path.join(tmpdir(), 'gates-nobrief-'));
 }
 
 /** 从夹具里取单个文件写到目标工作区 */

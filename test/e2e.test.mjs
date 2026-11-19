@@ -26,7 +26,7 @@ import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import {
   copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync,
-  rmSync, statSync,
+  rmSync, statSync, writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -100,10 +100,37 @@ function treeDigest(root) {
   return { sha256: h.digest('hex'), files, bytes };
 }
 
+/**
+ * 写一份完整的 .mathlab/BRIEF.json。
+ *
+ * runGate 现在把「开工前需求确认」当前置闸：缺 BRIEF.json 时任何正式步骤一律阻断。
+ * e2e 测的是检查器在**已开工项目**上的真实行为，所以要显式声明需求已确认。
+ * （intake 闸本身的验证在 gates.test.mjs 的专门用例里。）
+ */
+function writeBrief(ws, overrides = {}) {
+  const brief = {
+    competition: 'cumcm',
+    paperLanguage: 'zh',
+    flowchartEngine: 'drawio',
+    maxPages: 30,
+    existingArtifacts: [],
+    simulatedReview: false,
+    decidedBy: 'user',
+    decidedAt: new Date().toISOString(),
+    notes: 'e2e fixture',
+    ...overrides,
+  };
+  const dir = path.join(ws, '.mathlab');
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(path.join(dir, 'BRIEF.json'), JSON.stringify(brief, null, 2));
+  return brief;
+}
+
 /** 夹具 → TEMP 副本（闸会往工作区写 _utils/，不能污染仓库夹具） */
 function fixtureCopy(name) {
   const base = mkdtempSync(path.join(tmpdir(), `e2e-${name}-`));
   copyTree(path.join(FIXTURES, name), base);
+  writeBrief(base);
   return base;
 }
 
@@ -172,6 +199,7 @@ describe('参考项目端到端（隔离副本，只读原项目）', () => {
     try {
       const ws = path.join(base, 'ws');
       copyTree(REFERENCE, ws);
+            writeBrief(ws);
       const gate = await runGate('figure', ws);
 
       // 检查器级矩阵：这是脚本自己的真实行为，锁死
@@ -243,6 +271,7 @@ describe('参考项目端到端（隔离副本，只读原项目）', () => {
     try {
       const ws = path.join(base, 'ws');
       copyTree(REFERENCE, ws);
+            writeBrief(ws);
       const gate = await runGate('paper', ws);
 
       assert.deepEqual(matrix(gate.results), {
@@ -308,6 +337,7 @@ describe('参考项目端到端（隔离副本，只读原项目）', () => {
     try {
       const ws = path.join(base, 'ws');
       copyTree(REFERENCE, ws);
+            writeBrief(ws);
       const target = path.join(ws, 'paper', 'main.tex');
       const before = treeDigest(path.join(ws, 'paper'));
 
@@ -349,6 +379,7 @@ describe('参考项目端到端（隔离副本，只读原项目）', () => {
     try {
       const ws = path.join(base, 'ws');
       copyTree(REFERENCE, ws);
+            writeBrief(ws);
       await runGate('figure', ws);
       const after = treeDigest(REFERENCE);
       assert.equal(after.sha256, before.sha256, '参考项目被改动了（哪怕一个字节）');

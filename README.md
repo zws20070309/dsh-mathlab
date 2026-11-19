@@ -105,7 +105,11 @@ console.log(r.pass, r.summary);
 //                blockingFailures, blockingSkips, unconfigured, mutatingSkipped,
 //                blockingAllMutatingSkipped,
 //                artifacts:{present,missing,hasAny},
-//                requiresAction, missingArtifacts, exempted, structural, statusReason }
+//                requiresAction, missingArtifacts, exempted, structural, statusReason,
+//                briefMissing, briefBadValues }
+//              ↑ 后两个只在「需求确认（intake）未完成」时出现：
+//                briefMissing   = 缺哪些字段
+//                briefBadValues = 哪些字段取值非法（如 flowchartEngine=powerpoint）
 // r.stateFile / r.stateWritten / r.stateWriteError —— 见 §3.4
 for (const item of r.results) {
   // item 上还有这些风险/隔离字段（见 §3.5）：

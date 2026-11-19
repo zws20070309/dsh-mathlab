@@ -98,12 +98,14 @@ test('OPTIONAL_STEPS（review / verify）的 skill 名同样与 frontmatter 相�
   assert.equal(new Set(all).size, all.length, `skill 名重复：${all.join(', ')}`);
 });
 
-test('九份 SKILL.md 的 name 全部以 mathlab- 开头且唯一', () => {
+test('每个 SKILL.md 的 name 都以 mathlab- 开头且唯一', () => {
   const names = readdirSync(join(ROOT, 'skills'))
     .filter((d) => statSync(join(ROOT, 'skills', d)).isDirectory())
     .map((d) => frontmatterName(`skills/${d}/SKILL.md`));
-  assert.equal(names.length, 9, `skills/ 应有 9 个目录，实际 ${names.length}`);
-  assert.equal(new Set(names).size, 9, `SKILL.md 的 name 有重复：${names.join(', ')}`);
+  // 目录数会随能力增加而变（7 步 + review + verify + intake = 10）。
+  // 断言下限而不是等值，否则每加一个技能都要改测试。
+  assert.ok(names.length >= 9, `skills/ 应 ≥9 个目录，实际 ${names.length}`);
+  assert.equal(new Set(names).size, names.length, `SKILL.md 的 name 有重复：${names.join(', ')}`);
   for (const n of names) assert.match(n, /^mathlab-/u, `${n} 不以 mathlab- 开头`);
 });
 
