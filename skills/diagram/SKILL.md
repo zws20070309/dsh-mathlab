@@ -9,11 +9,41 @@ description: 流程架构图（第五步）—— 画技术路线图、求解流
 （趋势、分布、误差、对比结果必须由真实代码生成），也不为了"显得专业"硬画一张图——一段正文更清楚
 时就不画。
 
-引擎二选一、全篇统一，**不许混用**：
+引擎三选一、全篇统一，**不许混用**（选哪个由 intake 的 `flowchartEngine` 决定）：
 - **DrawIO**：画布手工可控、导出 PDF 方便，适合节点多、需要反复微调的路线图；
-- **TikZ**：适合要与正文一致的数学符号、需要精确锚点/辅助线/角度、要求 PDF 内无损缩放与字体一致。
+- **TikZ**：适合要与正文一致的数学符号、需要精确锚点/辅助线/角度、要求 PDF 内无损缩放与字体一致；
+- **HTML+CSS**：排版最自由（多列/图标/分层/流程箭头用 CSS 就够），适合复杂布局与纯黑白线稿风格。
 
 命令在工作区根目录执行；Windows 的 bash 用 `C:\Program Files\Git\bin\bash.exe`。
+
+### HTML 路线怎么做（引擎 = html 时）
+
+⛔ **不要自己拼 chrome 命令**——有三个坑每次都踩，而且踩了不一定看得出来：
+1. 默认按 A4 整页打印 → 图被挤在左上角、留一大片空白，或按 CSS 宽度被裁；
+2. 字号不换算 → 按 16cm 设计、13px 字号，插进论文后实际只有约 10.5pt（论文图内字号要 8–9pt）；
+3. 字体可能落成 Type 3（部分期刊不收）。
+
+插件给了两个脚本，**按顺序用**：
+
+```bash
+# 1) 生成纯黑白线稿骨架（四种版式：flow / pipeline / arch / roadmap）
+python tools/new_flowchart.py --type flow --title "问题一求解流程" --out figures/flow_q1.html
+#    也支持 --list 看版式；--width-cm 改设计宽度（默认 16，应与论文插图宽度一致）
+
+# 2) 渲染成矢量 PDF（自动量内容高度、注入 @page、检查位图与字体）
+python tools/html2figure.py figures/flow_q1.html --width-cm 16
+#    输出 figures/flow_q1.pdf；默认高度自适应（量测内容后定页，不多留白也不裁切）
+#    加 --strict-font 可把 Type 3 当失败（默认只告警，因为 Type 3 能印只是兼容性差）
+```
+
+**HTML 路线的硬约束**：
+- **只画原始 HTML**，不许在 HTML 里放 `<img>` / `background-image` / base64 图 —— 那会让 PDF 里出现位图，
+  `html2figure.py` 会判 CRITICAL（`PDF 里嵌了 N 个位图`）。图里要图形就用 CSS 边框/伪元素/SVG 内联。
+- **设计宽度必须和最终插图宽度一致**（默认 16cm ≈ `\textwidth`）。改宽度要同时改 `--width-cm`，
+  模板会按比例换算字号。
+- 生成后**必须看一遍渲染结果**（`pdftoppm` 转 PNG 或用视觉检查），确认最后一层/最后一个节点没被裁掉。
+- Type 3 字体告警不是失败，但要在产出清单里注明；要规避就把 CSS 的 `font-family` 换成系统已装的 TrueType。
+- 产物 `figures/*.html` + `figures/*.pdf` 都要留；**HTML 是源文件**，改图改 HTML 再重渲，不要手改 PDF。
 
 ### 与第 4 步 figure 的分界（别踩 `gen_fig*` 这个坑）
 
@@ -22,13 +52,12 @@ description: 流程架构图（第五步）—— 画技术路线图、求解流
 所以本步的产物**不要**叫 `figures/gen_fig_*.py` —— 那样会被判 `missing setup_style` / `no PALETTE`，
 明明图没问题却卡住。
 
-本步合法的三种产出形态：
-1. `figures/*.drawio`（+ 导出 PDF）—— 首选；
-2. `figures/tikz_*.tex`（+ 编译出的 PDF）；
-3. **确实要用 Python 生成流程图/框图**（graphviz、matplotlib 画方框箭头、HTML→PDF 等）：
-   可以写，但**文件名不要以 `gen_fig` 开头**（用 `build_flowchart.py`、`render_arch.py` 这种），
-   脚本放 `figures/` 或工程脚本目录，输出 PDF 放 `figures/`，并在本步产出清单里注明
-   "这是示意图，非数据图"。这样它既不会被数据图闸误抓，产物也照样进论文。
+本步合法的四种产出形态：
+1. `figures/*.drawio`（+ 导出 PDF）—— 节点多、要反复微调时首选；
+2. `figures/tikz_*.tex`（+ 编译出的 PDF）—— 要与正文公式统一时首选；
+3. **`figures/*.html`（+ `html2figure.py` 渲出的 PDF）**—— 复杂布局/纯黑白线稿时首选；
+4. 其他用 Python 生成流程图（graphviz、matplotlib 画方框箭头）：可以写，但**文件名不要以 `gen_fig` 开头**
+   （用 `build_flowchart.py`、`render_arch.py`），输出 PDF 放 `figures/`，并在产出清单里注明"这是示意图，非数据图"。
 
 反过来：**数据图不许挪到本步来躲闸**。趋势/分布/误差/对比结果必须回第 4 步用真实数据画。
 
