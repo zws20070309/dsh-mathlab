@@ -102,7 +102,7 @@ console.log(r.pass, r.summary);
 // r.pass     = 下面「pass 判定」七项同时成立
 // r.summary  = { step, total, pass, fail, warn, skipped, unavailable,
 //                effectiveUnavailable, structurallyUnavailable, error,
-//                blockingFailures, blockingSkips, mutatingSkipped,
+//                blockingFailures, blockingSkips, unconfigured, mutatingSkipped,
 //                blockingAllMutatingSkipped,
 //                artifacts:{present,missing,hasAny},
 //                requiresAction, missingArtifacts, exempted, structural, statusReason }

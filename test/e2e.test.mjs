@@ -201,10 +201,29 @@ describe('参考项目端到端（隔离副本，只读原项目）', () => {
       assert.match(fc.stdout, /CRITICAL gen_fig_framework_chain\.py: no PALETTE and no setup_style/);
       assert.match(fc.stdout, /自检完成: 2 个 CRITICAL/);
 
-      // skipped 的真实原因：vision 脚本 enabled:false（依赖不存在的 .pyc + 外部视觉代理）
+      // skipped 的真实原因：requiresEnv:'vision' 且本机未配视觉凭证 ⇒ not-configured。
+      // ⛔ 守门点是 skipClass 而不是文案：这三个类别语义完全不同，混淆就会出人命——
+      //    not-applicable 本步用不上（不阻断）/ not-configured 用得上但没配（不阻断，进 unconfigured）
+      //    / needs-input 缺产物（**阻断**，进 requiresAction）。
+      //    若 gates 把它改回 enabled:false（旧设计，恒 skipped）或误判成 needs-input（会阻断整步），
+      //    下面的断言会立刻变红。
       const vision = gate.results.find((r) => r.name === 'data_fig_vision_check.py');
-      assert.match(vision.statusReason, /视觉审查脚本/);
-      assert.match(vision.statusReason, /绝不当 pass/);
+      assert.equal(vision.status, 'skipped');
+      assert.equal(vision.skipClass, 'not-configured',
+        `vision 必须是 not-configured，实际 ${JSON.stringify(vision.skipClass)}`);
+      assert.match(vision.statusReason, /视觉审查未配置/);
+      assert.match(vision.statusReason, /未执行/);
+      assert.match(vision.statusReason, /不是"检查通过"/, '必须显式声明这不是通过');
+      // 且绝不能是 pass（这条与上面互为兜底）
+      assert.notEqual(vision.status, 'pass');
+      // 不阻断：进 unconfigured，不进 requiresAction、不计入 blockingSkips
+      assert.deepEqual(gate.summary.unconfigured, ['data_fig_vision_check.py']);
+      assert.ok(!gate.summary.requiresAction.includes('data_fig_vision_check.py'),
+        `not-configured 不该进 requiresAction，实际 ${JSON.stringify(gate.summary.requiresAction)}`);
+      assert.equal(gate.summary.blockingSkips, 0, 'not-configured 不是 needs-input，不得算阻断跳过');
+      // 但它必须在 statusReason 里被显著声明（不能默默跳过）
+      assert.match(gate.summary.statusReason, /视觉审查未配置/,
+        'not-configured 必须在整步 statusReason 里被点名');
 
       // provisionUtils 真的把 3 个兄弟模块投放到副本的 _utils/（只写副本）
       assert.equal(fc.provision?.ok, true);

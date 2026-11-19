@@ -904,18 +904,27 @@ test('三种"没做"语义互不混淆：not-applicable / not-configured / needs
   try {
     mkdirSync(path.join(ws, 'figures'), { recursive: true });
     writeFileSync(path.join(ws, 'figures', 'latex_includes.tex'), '% fixture\n', 'utf8');
+    writeFileSync(path.join(ws, 'MODELING_REPORT.md'), '# modeling\n', 'utf8');
+
     await withEnv(clearVisionEnv(), async () => {
-      const gate = await runGate('diagram', ws, {
-        only: ['cross_problem_check.py', 'tikz_vision_check.py', 'tikz_structure_check.py'],
+      // 三种 skip 分属三步，各查一次
+      const modelGate = await runGate('modeling', ws, {
+        only: ['cross_problem_check.py'], provisionUtils: false, timeoutMs: 120_000,
+      });
+      const a = modelGate.results.find((r) => r.name === 'cross_problem_check.py');
+      assert.equal(a.skipClass, 'not-applicable', '本步不适用');
+      assert.equal(modelGate.summary.blockingSkips, 0, 'not-applicable 不阻断');
+
+      const diagramGate = await runGate('diagram', ws, {
+        only: ['tikz_vision_check.py', 'tikz_structure_check.py'],
         provisionUtils: false, timeoutMs: 120_000,
       });
-      const byName = Object.fromEntries(gate.results.map((r) => [r.name, r]));
-      assert.equal(byName['cross_problem_check.py'].skipClass, 'not-applicable');
-      assert.equal(byName['tikz_vision_check.py'].skipClass, 'not-configured');
-      assert.equal(byName['tikz_structure_check.py'].skipClass, 'needs-input');
-      // 只有 needs-input 阻断
-      assert.equal(gate.summary.blockingSkips, 1);
-      assert.deepEqual(gate.summary.unconfigured, ['tikz_vision_check.py']);
+      const byName = Object.fromEntries(diagramGate.results.map((r) => [r.name, r]));
+      assert.equal(byName['tikz_vision_check.py'].skipClass, 'not-configured', '能力未配置');
+      assert.equal(byName['tikz_structure_check.py'].skipClass, 'needs-input', '缺输入');
+      assert.equal(diagramGate.summary.blockingSkips, 1, '只有 needs-input 阻断');
+      assert.deepEqual(diagramGate.summary.unconfigured, ['tikz_vision_check.py']);
+      assert.match(diagramGate.summary.statusReason, /视觉审查未配置/);
     });
   } finally {
     rmSync(ws, { recursive: true, force: true });
