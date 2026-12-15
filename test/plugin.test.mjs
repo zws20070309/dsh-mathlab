@@ -48,7 +48,7 @@ test('元信息与 package.json 逐字一致（name / version）', () => {
   const pkg = JSON.parse(read('package.json'));
   assert.equal(name, '@zws/dsh-mathlab');
   assert.equal(pkg.name, name, 'package.json 的 name 必须与 lib/index.js 的 name 相同');
-  assert.equal(version, '0.2.0');
+  assert.equal(version, '0.3.0');
   assert.equal(pkg.version, version, 'package.json 的 version 必须与 lib/index.js 的 version 同步');
 });
 
@@ -328,10 +328,10 @@ test('preset 确实登记了本插件，且 dsh.bundle.patch 同时含两个 pat
 
 // ── 8. package.json 的发布边界 ─────────────────────────────────────────────
 
-test('package.json 可解析、version=0.2.0、files 不含 docs 且包含全部发布面', () => {
+test('package.json 可解析、version=0.3.0、files 不含 docs 且包含全部发布面', () => {
   const raw = read('package.json');
   const pkg = JSON.parse(raw); // 能 parse 本身就是断言
-  assert.equal(pkg.version, '0.2.0');
+  assert.equal(pkg.version, '0.3.0');
   assert.equal(pkg.files.includes('docs'), false, 'files 仍含 "docs"：npm pack 会把 docs 打进去');
   for (const must of ['lib', 'locale', 'presets', 'tools', 'skills', 'assets', 'README.md', 'LICENSE', 'icon.svg', 'cordis.patch.yml']) {
     assert.ok(pkg.files.includes(must), `files 缺 ${must}：装好的插件会缺文件`);

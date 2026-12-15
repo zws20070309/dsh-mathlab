@@ -23,7 +23,7 @@ const ROOT = join(HERE, '..');
 const BASE_PATH = join(ROOT, 'test', 'fixtures', 'ptc.patch.yml');
 const CAND_PATH = join(ROOT, 'presets', 'mathlab.patch.yml');
 
-const BASE_SHA256 = '838665E063DC8BCAB4CAF24E41EC848373C434DF4262FEB981306944E1CEC7FD';
+const BASE_SHA256 = 'E58AC959034FD681B34689E8F8023AB07B2757C044A5A7BC7370B274E2AE9510';
 const IDENTITY_KEYS = ['id', 'name', 'description', 'order'];
 
 /** 读成行数组：CRLF -> LF，去掉行尾空白，去掉文件末尾换行产生的空元素。 */
@@ -306,14 +306,14 @@ test('persona 正文覆盖任务要求的口径', () => {
     'persona 里的工具调用示例必须带 await tools. 前缀',
   );
 
-  // 绑定断言：只要预设里保留 tool-executor-ptc（PTC 执行器），persona 工具段就必须是 PTC 口径
-  const keepsPtcExecutor = candPlugins.blocks.some((b) => b.id === 'tool-executor-ptc');
-  assert.equal(keepsPtcExecutor, true, '前置条件：预设应保留 tool-executor-ptc（与基线 :127-128 同款）');
+// 绑定断言：只要预设里保留 tool-registry-ptc（PTC 执行器），persona 工具段就必须是 PTC 口径
+const keepsPtcExecutor = candPlugins.blocks.some((b) => b.id === 'tool-registry-ptc');
+assert.equal(keepsPtcExecutor, true, '前置条件：预设应保留 tool-registry-ptc（与基线 :127-128 同款）');
   if (keepsPtcExecutor) {
     assert.ok(body.includes('run_code') && body.includes('await tools.'),
-      '预设保留了 tool-executor-ptc，persona 工具段必须是 PTC 口径（run_code + await tools.）');
+      '预设保留了 tool-registry-ptc，persona 工具段必须是 PTC 口径（run_code + await tools.）');
     assert.equal(body.includes('工具直接调用'), false,
-      '预设保留了 tool-executor-ptc，persona 不得声称工具直接调用');
+      '预设保留了 tool-registry-ptc，persona 不得声称工具直接调用');
   }
 
   // 七步 + 两个可选步骤
@@ -406,7 +406,7 @@ test('关键插件与开关保留', () => {
   const text = cand.join('\n');
   // 顶层的 plugins 条目（10 空格）
   for (const id of [
-    'persona', 'agent-instructions', 'time-context', 'tool-schedule', 'tool-executor-ptc',
+  'persona', 'agent-instructions', 'time-context', 'tool-schedule', 'tool-registry-ptc',
     'tool-office', 'delegation', 'planning', 'compaction', 'tool-fs', 'tool-fs-search',
     'tool-web', 'tool-ask-user', 'tool-todo', 'tool-skill', 'skill-filesystem', 'present',
   ]) {

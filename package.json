@@ -1,6 +1,6 @@
 {
   "name": "@zws/dsh-mathlab",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "数学建模全流程工作台：赛题分析 → 建模求解 → 编程实现 → 数据图 → 流程架构图 → 竞赛论文 → 编译合规。含 48 个质检脚本、14 份判据文档、5 套编号图表配方、16 个竞赛 LaTeX 模板与模拟评审（10 张评审表）。",
   "type": "module",
   "main": "lib/index.js",
@@ -37,7 +37,8 @@
     "LICENSE"
   ],
   "engines": {
-    "node": ">=18"
+    "node": ">=18",
+    "dsh": ">=0.3.0-rc.2 <0.4.0"
   },
   "dsh": {
     "bundle": {
